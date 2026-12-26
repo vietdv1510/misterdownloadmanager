@@ -1,0 +1,31 @@
+/* The Mac look (tools/extension/mac/pack.py adds this after video.js's own styles): the app's
+   blue for the action, white on it, a white frame with macOS's radii, on dark pages too. */
+.pill, .menu, .tip, .guide, .pill.dark, .menu.dark, .tip.dark {
+  --go: #0a6be8; --go-hi: #0961d2; --go-ink: #ffffff; --stamp: #0a5fd0; --accent: #0a5fd0;
+  --ok: #17803d; --warn: #8a5300; --err: #c42b1c;
+  --bg: #ffffff; --bg2: #ffffff; --bd: #e3e3e7; --tx: #0c1014; --tx2: #565b63; --hov: rgba(12, 16, 20, .07);
+  --edge: rgba(12, 16, 20, .18);
+  --sh: 0 1px 2px rgba(12, 16, 20, .16), 0 8px 20px rgba(12, 16, 20, .2);
+  --thumb-rest: rgba(86, 91, 99, .45); --thumb-hover: rgba(86, 91, 99, .75);
+  --font: -apple-system, system-ui, sans-serif;
+}
+.pill { border-radius: calc(9px * var(--s)); background-clip: padding-box; }
+.go { border-radius: calc(6px * var(--s)); padding-inline: calc(6px * var(--s)) calc(8px * var(--s)); }
+.pill:not(.bare) .go { box-shadow: none; }
+.pill:not(.bare) .go .label, .pill[data-state="sending"] .label { font-weight: 600; }
+.more, .x { border: 0; border-radius: calc(6px * var(--s)); background: transparent; }
+.grip { border-radius: calc(6px * var(--s)); }
+.icon svg.logo { width: calc(16px * var(--s)); height: calc(16px * var(--s)); }
+.chip { font-weight: 600; font-size: calc(11.5px * var(--s)); color: var(--go-ink); background: rgba(0, 0, 0, .2); border-radius: calc(4px * var(--s)); }
+.chip.skel { background-image: linear-gradient(rgba(255, 255, 255, .5), rgba(255, 255, 255, .5)); }
+.spin { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+.act { border-radius: calc(6px * var(--s)); }
+.tip { border-radius: 8px; font-size: 12px; }
+.menu { border-radius: 11px; padding: 5px; font-size: 13px; }
+.menu button { border-radius: 6px; }
+.menu button.sel::before { content: none; }
+.menu .fc { border-radius: 11px; font-size: 12px; font-weight: 500; color: var(--tx); }
+.menu .fc[aria-checked="true"] { border-color: transparent; background: var(--go); color: #fff; }
+.menu .n, .menu .k, .mh .s, .note .why { font-size: 12px; }
+.menu .best { font: 600 12px/16px var(--font); border-width: 1px; border-radius: 5px; padding: 0 5px; }
+.cap, .fg .fl { font: 500 12px/1.2 var(--font); letter-spacing: 0; text-transform: none; }
