@@ -12,6 +12,144 @@
 #. {n} = a number (keep the braces as they are)
 #, machine
 @plural	Also delete the {n} file from disk|Also delete the {n} files from disk	Đồng thời xóa {n} tệp khỏi đĩa
+@plural	Delete the {n} chosen download?|Delete the {n} chosen downloads?	Xóa {n} mục tải?
+@plural	Delete the {n} file as well|Delete the {n} files as well	Xóa luôn {n} tệp trên máy
+@plural	{n} file will go to the Trash.|{n} files will go to the Trash.	{n} tệp sẽ được chuyển vào Thùng rác.
+	Download folders	Thư mục lưu
+	Sign-ins	Đăng nhập
+	Debrid accounts	Tài khoản debrid
+	Extraction	Giải nén
+	Export or import settings...	Xuất hoặc nhập cài đặt...
+	Application	Ứng dụng
+	Open the app when the computer starts	Mở app khi bật máy
+	Keep the app running when its window closes	Giữ app chạy khi đóng cửa sổ
+	Hide the Dock icon when the window closes	Ẩn biểu tượng ở Dock khi đóng cửa sổ
+	Shortcut to show or hide the window	Phím tắt hiện hoặc ẩn cửa sổ
+	Not set	Chưa đặt
+	Send error reports automatically	Tự gửi báo cáo lỗi
+	Menu bar	Thanh menu
+	Show an icon in the menu bar	Hiện biểu tượng trên thanh menu
+	Click the icon to see what is downloading	Bấm biểu tượng để xem mục đang tải
+	Minimize the window to the menu bar	Thu nhỏ cửa sổ vào thanh menu
+	Offer to download copied links	Gợi ý tải khi sao chép liên kết
+	Ask before deleting	Hỏi trước khi xóa
+	Delete files for good, not to the Trash	Xóa hẳn tệp, không qua Thùng rác
+	Keep downloads from private windows	Giữ mục tải từ cửa sổ ẩn danh
+	Browsers	Trình duyệt
+	Check the connection...	Kiểm tra kết nối...
+	Advanced integration	Tích hợp nâng cao
+	Keys that prevent or force a download	Phím ngăn hoặc buộc tải bằng app
+	Change keys...	Đổi phím...
+	Download button on web pages	Nút tải trên trang web
+	App windows	Cửa sổ
+	Ask before downloading	Hỏi trước khi tải
+	Download while asking	Tải luôn trong lúc hỏi
+	Only add it to the queue	Chỉ thêm vào hàng đợi
+	Tell me when a download finishes	Báo khi tải xong
+	Open no window while something is full screen	Không hiện cửa sổ khi đang xem toàn màn hình
+	Download progress window	Cửa sổ tiến độ tải
+	Queue	Hàng đợi
+	Choose a queue on "Download Later"	Chọn hàng đợi khi bấm "Tải xuống sau"
+	Choose a queue when a batch download window closes	Chọn hàng đợi khi đóng cửa sổ tải hàng loạt
+	While downloading	Khi tải
+	Link already in the list	Liên kết đã có trong danh sách
+	Ask me	Hỏi tôi
+	Add it, number the file name	Thêm, đánh số tên tệp
+	Add it, replace the old file	Thêm, thay tệp cũ
+	Resume it, or say it is complete	Tải tiếp, hoặc báo đã tải xong
+	Resume even if the server's file has a new date	Tải tiếp dù tệp trên máy chủ đổi ngày sửa
+	Quit the app when all downloads finish	Thoát app khi tải xong tất cả
+	Choose the User-Agent automatically	Tự chọn User-Agent
+	Download these file types automatically	Tự động tải các loại tệp
+	Never automatically from these sites	Không tự động tải từ các trang
+	Separate with spaces.	Cách nhau bằng dấu cách.
+	Addresses never downloaded automatically	Địa chỉ không tự động tải
+	Skip files smaller than	Bỏ qua tệp nhỏ hơn
+	Save in	Lưu vào
+	Choose...	Chọn...
+	Change to the folder chosen last	Đổi theo thư mục chọn gần nhất
+	Save every category in this folder	Lưu mọi danh mục vào thư mục này
+	Save every category in the folder of {category}	Lưu mọi danh mục vào thư mục của {category}
+	Built-in categories as they were	Khôi phục các danh mục có sẵn
+	Restore...	Khôi phục...
+	Downloaded files	Tệp đã tải
+	Take the file's date from the server	Đặt ngày tạo theo máy chủ
+	Mark files as coming from the internet	Đánh dấu là tệp tải từ internet
+	Number of connections	Số kết nối
+	At most for each file	Tối đa cho mỗi tệp
+	Retries when a download fails	Số lần thử lại khi lỗi
+	Servers with their own limit	Giới hạn riêng theo máy chủ
+	No servers yet.	Chưa có máy chủ nào.
+	Data and network	Dung lượng và mạng
+	At most	Tối đa
+	MB in	MB trong
+	Warn before the downloads stop	Báo trước khi dừng tải
+	Rules for sites	Quy tắc theo trang web
+	Use a proxy	Dùng proxy
+	As the system	Theo hệ thống
+	From a configuration script	Theo tập lệnh cấu hình
+	Set by hand	Đặt thủ công
+	Name and password	Tên và mật khẩu
+	Applies to	Áp dụng cho
+	Use the browser's proxy when a download fails	Dùng proxy của trình duyệt khi tải lỗi
+	FTP in passive mode (PASV)	FTP ở chế độ PASV
+	Network used for downloads	Mạng dùng để tải
+	The system chooses	Hệ thống tự chọn
+	Names and passwords for sites	Tên và mật khẩu theo trang
+	No sites yet.	Chưa có trang nào.
+	Video sites	Trang có video
+	Take cookies	Lấy cookie
+	From {browser}	Từ {browser}
+	Cookie file	Tệp cookie
+	Profile	Hồ sơ
+	Trusted certificates	Chứng chỉ đã tin cậy
+	Show...	Xem...
+	No accounts added.	Chưa có tài khoản nào.
+	Download supported links through the accounts	Tải liên kết được hỗ trợ qua tài khoản
+	Send torrents and magnets to the first account	Gửi torrent và magnet đến tài khoản đầu tiên
+	A debrid service downloads from file hosts with your own paid account. Use only your own: a shared account can be suspended. This is still being tried out.	Dịch vụ debrid tải hộ từ các trang lưu tệp bằng tài khoản trả phí của bạn. Chỉ dùng tài khoản của chính bạn, dùng chung có thể bị khóa. Tính năng đang thử nghiệm.
+	Archive files	Tệp nén
+	Extract when the download finishes	Giải nén khi tải xong
+	Put the files	Nơi đặt tệp
+	Own folder for several files	Thư mục riêng nếu có nhiều tệp
+	Always in its own folder	Luôn đặt vào thư mục riêng
+	Beside the archive	Cùng thư mục với tệp nén
+	Move the archive to the Trash once extracted	Chuyển tệp nén vào Thùng rác sau khi giải nén
+	Test when the download finishes, up to	Kiểm tra tệp nén khi tải xong, tối đa
+	Passwords for archives	Mật khẩu tệp nén
+	Program for 7z and RAR	Chương trình giải nén 7z và RAR
+	Find it for me	Tự tìm
+	That isn't 7-Zip	Không phải 7-Zip
+	Links from a page	Lấy liên kết từ trang
+	Look up name and size when links are added	Tra tên và dung lượng khi thêm liên kết
+	Accept Click'n'Load from web pages	Nhận Click'n'Load từ trang web
+	Subfolders, at most	Thư mục con, sâu tối đa
+	levels	cấp
+	All types	Tất cả
+	Alerts	Âm báo
+	A download finished	Tải xong
+	A download failed	Tải lỗi
+	Queue started	Hàng đợi bắt đầu
+	Queue stopped or finished	Hàng đợi dừng hoặc xong
+	Choose a file...	Chọn tệp...
+	Sound of videos	Âm thanh của video
+	Write them	Cách viết
+	Date order	Thứ tự ngày
+	Clock	Đồng hồ
+	Week starts on	Ngày đầu tuần
+	Example	Ví dụ
+	Download speed	Tốc độ
+	Show speeds in Mbit per second	Hiện tốc độ theo Mbit/giây
+	Let other devices on the network control the app	Cho máy khác trong mạng điều khiển app
+	Every address on the network	Mọi địa chỉ trong mạng
+	This computer only	Chỉ máy này
+	On. Open this address on the other device:	Đang bật. Mở địa chỉ này trên máy kia:
+	Paired devices	Thiết bị đã ghép nối
+	Pair...	Ghép nối...
+	No devices yet.	Chưa có thiết bị nào.
+	Other connections	Kết nối khác
+	Send downloads to another device	Gửi mục tải đến thiết bị khác
+	Set up...	Thiết lập...
 #. count in cnl.rs
 #. Click'n'Load window: a page whose web site the browser doesn't name, so MDM can't tell which site it is
 #. {n} = a number (keep the braces as they are)
@@ -599,7 +737,7 @@
 	7z and RAR archives need 7-Zip, which isn't installed	Các tệp lưu trữ 7z và RAR cần 7-Zip, nhưng chưa được cài đặt
 #. text in a download's progress window
 #, machine
-	<< Hide details	<< Ẩn chi tiết
+	<< Hide details	Ẩn chi tiết
 #. text in the Options window
 #. Options → Sites Logins → Cookies for video sites → From a file: the tooltip of the choice and of its box
 #, machine
@@ -637,6 +775,22 @@
 #. the question about a name typed in Save As, above the file's path; the choices are the duplicate question's (numbered name, overwrite)
 #, machine
 	A file with this name is already there:	Đã có tệp cùng tên:
+#. macOS: title of the system's window that opens the user's own picture
+	Choose picture	Chọn ảnh
+#. macOS: button in the window with the user's own picture and name: opens a picture file
+	Choose picture...	Chọn ảnh...
+#. macOS: in the empty search field of the main window's title bar
+	Find by file name	Tìm theo tên tệp
+#. macOS: title in the empty download list, when no file has the name typed in the search field
+	No file found	Không tìm thấy tệp nào
+#. macOS: in the empty download list, under its title
+	No file in this view has that name.	Không có tệp nào tên như vậy trong mục này.
+#. macOS: title of the small window with the user's own picture and name
+	Picture and name	Ảnh và tên
+#. macOS: button in the window with the user's own picture and name: goes back to their initials
+	Remove picture	Xóa ảnh
+#. macOS: in the window with the user's own picture and name: the file chosen isn't a picture
+	This file can't be read as a picture	Không đọc được ảnh trong tệp này
 #. text in netcheck.rs
 #. added to a download's error (#2545): the system itself refused MDM's connection
 #, machine
@@ -1165,7 +1319,7 @@
 	All	Tất cả
 #. item in the Categories tree in the main window
 #, machine
-	All Downloads	Tất cả các bản tải xuống
+	All Downloads	Tất cả
 #. text in phoneoptions.rs; text in settingsnames.rs
 #. the phone's Settings → Link grabber → "Only these file types": none chosen, every type is kept
 #, machine
@@ -1295,6 +1449,23 @@
 #. text in requestedit.rs
 #. Site rule: check box; on, MDM connects the way a browser does from the first request to these sites, instead of only after a site turned it away ("this site lets only browsers through")
 #, machine
+	Alternating colours	Màu xen kẽ
+	Faint lines	Đường kẻ mờ
+	Rows in the list	Dòng trong danh sách
+	Sidebar follows wallpaper	Menu trái theo hình nền
+	Delete "{name}"?	Xóa "{name}"?
+	It is not complete and will be taken off the download list.	Mục này chưa tải xong và sẽ bị xóa khỏi danh sách tải.
+	It will be taken off the download list.	Mục này sẽ bị xóa khỏi danh sách tải.
+	Delete the file as well	Xóa luôn tệp trên máy
+	They will be taken off the download list.	Các mục này sẽ bị xóa khỏi danh sách tải.
+	Delete downloads	Xóa mục tải
+	Speed limit	Giới hạn tốc độ
+	Highest speed for each file	Tốc độ tối đa cho mỗi tệp
+	Turn the limit on whenever the app opens	Bật giới hạn mỗi khi mở app
+	One limit for all downloads	Giới hạn chung cho mọi lượt tải
+	Speed for all of them	Tốc độ chung
+	Too low a limit can make the server break the connection. A file that can't be resumed then starts over.	Đặt quá chậm, máy chủ có thể ngắt kết nối. Tệp không hỗ trợ tải tiếp sẽ phải tải lại từ đầu.
+	Plain	Để trơn
 	Always connect the way a browser does	Luôn kết nối như trình duyệt
 #. message or event log entry in the main window; text in settingsnames.rs
 #. View menu: a check item; dark mode on, whatever the system's setting
@@ -2588,7 +2759,7 @@
 	Customize MDM Download panels in browsers	Tùy chỉnh bảng điều khiển tải xuống MDM trong trình duyệt
 #. text in the Options window
 #, machine
-	Customize MDM menu items in context menu of browsers	Tùy chỉnh các mục menu MDM trong menu ngữ cảnh của trình duyệt
+	Customize MDM menu items in context menu of browsers	Tùy chỉnh mục MDM trong menu chuột phải của trình duyệt
 #. text in videophone.rs
 #. the phone's Download video page, Only a part: how the part is cut (quick or exact)
 #, machine
@@ -5239,7 +5410,7 @@
 	Magnet links from the browser and from other apps go to your other torrent program. .torrent files are not affected.	Các liên kết magnet từ trình duyệt và từ các ứng dụng khác sẽ chuyển sang chương trình torrent khác của bạn. Tệp .torrent không bị ảnh hưởng.
 #. message or event log entry in the main window
 #, machine
-	Main download queue	Hàng đợi tải xuống chính
+	Main download queue	Hàng đợi chính
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #, machine
 	Make everything larger / smaller (View → Interface size)	Phóng to / thu nhỏ mọi thứ (Xem → Kích thước giao diện)
@@ -6151,7 +6322,7 @@
 #. text in traypanel.rs
 #. the notification-area icon's panel (#1365) when no download is running
 #, machine
-	No downloads are running	Không có mục tải xuống nào đang chạy
+	No downloads are running	Không có mục nào đang tải
 #. message or event log entry in the main window
 #. title in the empty download list (this category or queue has no downloads)
 #, machine
@@ -6489,7 +6660,7 @@
 	Not now? Get them later from Tasks → Download video from a page.	Không phải bây giờ? Lấy chúng sau từ Tác vụ → Tải xuống video từ một trang.
 #. text in a download's Properties window
 #, machine
-	not one server (peers, or a helper's)	không phải một máy chủ (ngang hàng hoặc của trình trợ giúp)
+	not one server (peers, or a helper's)	không có máy chủ riêng
 #. text in phonesystem.rs
 #. the phone's queue page: the queue isn't running
 #, machine
@@ -6893,6 +7064,8 @@
 #. the phone's dialog's button: opens Android's "Alarms & reminders" setting for MDM
 #, machine
 	Open settings	Mở cài đặt
+#. macOS: the button of the menu bar icon's panel that opens the main window
+	Open the app	Mở ứng dụng
 #. text in phone.rs
 #. the phone's empty list: a button that opens the app's browser
 #, machine
@@ -7590,7 +7763,7 @@
 	Redownload downloads it again from the start.	Tải xuống lại sẽ tải xuống lại từ đầu.
 #. text in a download's Properties window
 #, machine
-	Referer:	Người giới thiệu:
+	Referer:	Trang nguồn:
 #. button in rssdlg.rs
 #. RSS feeds window: fetch the selected feed again now
 #, machine
@@ -8409,7 +8582,7 @@
 	Show all downloads	Hiển thị tất cả các bản tải xuống
 #. text in a download's progress window
 #, machine
-	Show details >>	Hiển thị chi tiết >>
+	Show details >>	Hiện chi tiết
 #. checkbox in the Options window; checkbox in a download's progress window; text in settingsnames.rs
 #, machine
 	Show download complete dialog	Hiển thị hộp thoại hoàn tất tải xuống
@@ -8635,7 +8808,7 @@
 #. column title: file size
 #. column title: the file's size
 #, machine
-	Size	Kích cỡ
+	Size	Kích thước
 #. text in phonebrowser.rs
 #. the phone's browser: the download sheet: the file's size is not known
 #, machine
@@ -8646,7 +8819,7 @@
 	size unknown	kích thước không xác định
 #. text in preview.rs; text in a download's Properties window
 #, machine
-	Size:	Kích cỡ:
+	Size:	Kích thước:
 #. text in phonefiletree.rs
 #. a torrent file's download priority: not downloaded at all (as its checkbox unticked)
 #, machine
@@ -8682,7 +8855,7 @@
 #. text in a dialog box
 #. button in the Download complete window: opens a menu of how long no Download complete window shows (30 minutes, 1 hour...)
 #, machine
-	Snooze	Tạm dừng
+	Snooze	Tạm ẩn
 #. text in softgl.rs
 #. the window's title: Mesa's software renderer, offered where no graphics card draws MDM's windows
 #, machine
@@ -9187,7 +9360,7 @@
 	Switzerland	Thụy Sĩ
 #. message or event log entry in the main window
 #, machine
-	Synchronization queue	Hàng đợi đồng bộ hóa
+	Synchronization queue	Đồng bộ hóa
 #. text in countries.rs
 #. a country's name (where a download's server is)
 #, machine
@@ -9704,7 +9877,7 @@
 	the file name is too long: at most {limit} characters with the files saved while it downloads. Choose a shorter name ({path})	tên tệp quá dài: tối đa {limit} ký tự khi tính cả các tệp được lưu trong lúc tải xuống. Chọn tên ngắn hơn ({path})
 #. text in a dialog box
 #, machine
-	The file saved as	Tệp đã lưu dưới dạng
+	The file saved as	Đã lưu tại
 #. text in a dialog box; text in phonedl.rs
 #. the phone's delete sheet: under "Remove from the list only"
 #, machine
@@ -12726,7 +12899,7 @@ column	Source	Nguồn
 column	Status	Trạng thái
 #. column title in the download list in the download list
 #, machine
-column	Time left	Thời gian còn lại
+column	Time left	Còn lại
 #. column title in the download list in the download list
 #, machine
 column	Transfer rate	Tốc độ truyền
@@ -12832,7 +13005,7 @@ extension	Clear	Xóa
 #. text in the browser extension
 #. button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): takes the finished downloads off the list (their files stay); short
 #, machine
-extension	Clear finished	Xóa các mục đã hoàn tất
+extension	Clear finished	Xóa mục đã xong
 #. text in the browser extension
 #. title of the question in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) before the finished downloads are taken off the list
 #, machine
@@ -12858,7 +13031,7 @@ extension	Connected to Mister Download Manager {version}	Đã kết nối với 
 #. under the extension's name in the toolbar button's popup: the browser reaches the app; its version follows; short
 #. {version} = a version number (keep the braces as they are)
 #, machine
-extension	Connected · {version}	Đã kết nối · {version}
+extension	Connected · {version}	Đã kết nối, bản {version}
 #. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) after Copy file
 #, machine
@@ -12874,7 +13047,7 @@ extension	Copy link	Sao chép liên kết
 #. text in the browser extension
 #. in the menu under the download button over a video: finding the video's qualities failed; the app's own explanation follows on the next line
 #, machine
-extension	Could not look it up	Không thể tìm kiếm
+extension	Could not look it up	Không tìm được
 #. text in the browser extension
 #. name of the Ctrl key in the popup's hint; the app's Options → General → Keys chooses it
 #, machine
@@ -12921,7 +13094,7 @@ extension	Download all links with Mister Download Manager	Tải xuống tất c�
 #. text in the browser extension
 #. first line of the list under the download button over a video: downloads the best quality at once; the quality, its file type and size follow on the same line; short
 #, machine
-extension	Download best	Tải xuống chất lượng tốt nhất
+extension	Download best	Tải bản tốt nhất
 #. text in the browser extension
 #. toolbar button's popup, Settings: the name of the row with the Reset button for the download button the extension shows over videos
 #, machine
@@ -12933,7 +13106,7 @@ extension	Download selected links with Mister Download Manager	Tải xuống cá
 #. text in the browser extension
 #. first line of the tooltip of the download button over a video while the app is still finding its qualities
 #, machine
-extension	Download the best quality	Tải xuống chất lượng tốt nhất
+extension	Download the best quality	Tải bản có chất lượng tốt nhất
 #. text in the browser extension
 #. the button over a video on a web page that downloads it; verb; short (it sits on the video)
 #, machine
@@ -12963,7 +13136,7 @@ extension	Downloads	Tải xuống
 #. shown under the switch Never take downloads from this site in the toolbar button's popup while it is on
 #. {site} = a web site's name such as "example.com" (keep the braces as they are)
 #, machine
-extension	Downloads from {site} stay with the browser	Tải xuống từ {site} vẫn ở lại trình duyệt
+extension	Downloads from {site} stay with the browser	Trình duyệt tự tải trên {site}
 #. text in the browser extension
 #. the toolbar button's status while downloads go to another MDM
 #, machine
@@ -12971,7 +13144,7 @@ extension	Downloads go to {address}	Tải xuống chuyển đến {address}
 #. text in the browser extension
 #. second line of the tooltip of the download button over a video: dragging its dotted grip moves it to another corner or edge of the video, or outside the video next to it
 #, machine
-extension	Drag the dots to move it to another corner, or outside the video	Kéo các dấu chấm để di chuyển nó đến một góc khác hoặc ra ngoài video
+extension	Drag the dots to move it to another corner, or outside the video	Kéo sáu dấu chấm để chuyển nút sang góc khác hoặc ra ngoài video
 #. text in the browser extension
 #. the address typed isn't an https:// address
 #, machine
@@ -13041,7 +13214,7 @@ extension	How to fix it	Cách khắc phục
 #. text in the browser extension
 #. what a screen reader says for the row of buttons that keep or leave out each type of picture (JPEG, PNG, WEBP...), in the This page tab of the toolbar button's popup
 #, machine
-extension	Image types	Loại hình ảnh
+extension	Image types	Loại ảnh
 #. text in the browser extension
 #. heading in the This page tab of the toolbar button's popup, over the part that finds the pictures of the current web page and sends them to the app
 #, machine
@@ -13069,11 +13242,11 @@ extension	Its address is in Options → File types, addresses left to the browse
 #. text in the browser extension
 #. under the switch Pause on (site) at the top of the toolbar button's popup: what the switch does and how long it lasts
 #, machine
-extension	Its downloads go to the browser until you turn this off or close the browser	Các bản tải xuống của trang này sẽ do trình duyệt xử lý cho đến khi bạn tắt tùy chọn này hoặc đóng trình duyệt
+extension	Its downloads go to the browser until you turn this off or close the browser	Trình duyệt tự tải trên trang này đến khi bạn tắt mục này hoặc đóng trình duyệt
 #. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a download's file can't be opened, copied or shared
 #, machine
-extension	Its file is no longer where it was saved (moved or deleted).	Tệp không còn ở vị trí đã lưu (đã bị di chuyển hoặc xóa).
+extension	Its file is no longer where it was saved (moved or deleted).	Tệp không còn ở chỗ đã lưu (đã chuyển đi hoặc bị xóa).
 #. text in the browser extension
 #. why a download stayed with the browser: its web site is on the app's list of sites not to take downloads from
 #, machine
@@ -13094,7 +13267,7 @@ extension	Left to the browser by a rule in Options	Đã để trình duyệt x�
 #. in the toolbar button's popup: the last download the extension let the browser keep instead of handing it to the app; followed by why (one of the declined_* texts)
 #. {name} = a file name (keep the braces as they are)
 #, machine
-extension	Left to the browser: {name}	Để lại cho trình duyệt: {name}
+extension	Left to the browser: {name}	Trình duyệt tự tải: {name}
 #. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) after Copy link
 #, machine
@@ -13137,7 +13310,7 @@ extension	Looking up the qualities…	Đang tìm các chất lượng…
 #. text in the browser extension
 #. in the menu under the download button over a video: the app took more than a minute to find the video's qualities, so the menu stopped waiting
 #, machine
-extension	Looking up took too long	Việc tìm kiếm mất quá nhiều thời gian
+extension	Looking up took too long	Tìm quá lâu, chưa có kết quả
 #. text in the browser extension
 #. on the download button (red) over a video when the app isn't installed or didn't start; 'Get MDM' and 'Retry' buttons follow; MDM is the app's short name, keep it; short
 #, machine
@@ -13145,7 +13318,7 @@ extension	MDM didn't answer	MDM không phản hồi
 #. text in the browser extension
 #. heading in the toolbar button's popup over the list of the videos, sounds and streams the current web page has loaded
 #, machine
-extension	Media on this page	Nội dung đa phương tiện trên trang này
+extension	Media on this page	Video và âm thanh trên trang này
 #. text in the browser extension
 #. the extension's name in the browser's list of extensions and on its toolbar button; keep the name Mister Download Manager as it is
 #, machine
@@ -13182,11 +13355,11 @@ extension	Mister Download Manager isn't installed, or its browser integration is
 #. text in the browser extension
 #. in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when the app isn't running; keep the name Mister Download Manager as it is
 #, machine
-extension	Mister Download Manager isn't running	Mister Download Manager không chạy
+extension	Mister Download Manager isn't running	Mister Download Manager chưa chạy
 #. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when the app isn't running; keep the name Mister Download Manager as it is
 #, machine
-extension	Mister Download Manager isn't running.	Mister Download Manager không chạy.
+extension	Mister Download Manager isn't running.	Mister Download Manager chưa chạy.
 #. text in the browser extension
 #. in the menu under the download button over a video: the app needs the yt-dlp tool (a program's name, keep it as it is) to find this video's qualities, and it isn't installed; keep the name Mister Download Manager as it is
 #, machine
@@ -13224,11 +13397,11 @@ extension	Never on {site}	Không hiển thị trên {site} nữa
 #. switch in the This page tab in the toolbar button's popup: on, this web site's downloads are left to the browser from now on
 #. {site} = a web site's name such as "example.com" (keep the braces as they are)
 #, machine
-extension	Never take downloads from {site}	Không nhận tải xuống từ {site} nữa
+extension	Never take downloads from {site}	Luôn để trình duyệt tải trên {site}
 #. text in the browser extension
 #. the toolbar button's status: no links matched capturable file types
 #, machine
-extension	No capturable links ({left} left out)	Không có liên kết có thể bắt được ({left} đã bỏ qua)
+extension	No capturable links ({left} left out)	Không có liên kết nào tải được (bỏ qua {left})
 #. text in the browser extension
 #. in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when no download matches the search; the words searched for follow
 #, machine
@@ -13256,7 +13429,7 @@ extension	None	Không có
 #. text in the browser extension
 #. under the extension's name in the toolbar button's popup: the browser can't reach the app (why is said below it); short
 #, machine
-extension	Not connected	Không kết nối
+extension	Not connected	Chưa kết nối
 #. text in the browser extension
 #. pairing failed: the other MDM didn't answer
 #, machine
@@ -13288,7 +13461,7 @@ extension	Open its page	Mở trang của nó
 #. text in the browser extension
 #. button in the toolbar button's popup; keep the name Mister Download Manager as it is
 #, machine
-extension	Open Mister Download Manager	Mở Mister Download Manager
+extension	Open Mister Download Manager	Mở ứng dụng
 #. text in the browser extension
 #. button on the download button over a video in a feed: opens the post the video belongs to in a new tab; verb; very short
 #, machine
@@ -13351,11 +13524,11 @@ extension	Paused	Đã tạm dừng
 #. text in the browser extension
 #. tooltip of the extension's toolbar button on a tab whose site the user paused with the popup's Pause on (site) switch
 #, machine
-extension	Paused on this site: its downloads stay with the browser	Đã tạm dừng trên trang này: các bản tải xuống của trang vẫn ở trong trình duyệt
+extension	Paused on this site: its downloads stay with the browser	Đang tạm dừng trên trang này, trình duyệt tự tải
 #. text in the browser extension
 #. status when the user switched off taking downloads in the toolbar button's popup
 #, machine
-extension	Paused: downloads stay with the browser	Đã tạm dừng: các bản tải xuống vẫn ở trong trình duyệt
+extension	Paused: downloads stay with the browser	Đang tạm dừng, trình duyệt tự tải
 #. text in the browser extension
 #. name of the row of tabs in the toolbar button's popup, read by screen readers
 #, machine
@@ -13363,7 +13536,7 @@ extension	Popup sections	Các phần trong cửa sổ bật lên
 #. text in the browser extension
 #. Option in the browser extension media list: put the page title before the original file name when downloading a detected media file
 #, machine
-extension	Prefix media file names with the page title	Thêm tiêu đề trang vào trước tên tệp phương tiện
+extension	Prefix media file names with the page title	Thêm tên trang vào đầu tên tệp video, âm thanh
 #. text in the browser extension
 #. shown instead of the Download button beside a copy-protected (DRM) stream in the toolbar button's popup: it can't be downloaded; short
 #, machine
@@ -13399,11 +13572,11 @@ extension	Retry	Thử lại
 #. text in the browser extension
 #. filter in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): the downloads downloading now; short
 #, machine
-extension	Running	Đang tải xuống
+extension	Running	Đang tải
 #. text in the browser extension
 #. placeholder of the search box in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads); it finds downloads by their name or address
 #, machine
-extension	Search downloads	Tìm kiếm các bản tải xuống
+extension	Search downloads	Tìm trong danh sách
 #. text in the browser extension
 #. switch in the toolbar button's popup: on, the app downloads through the same proxy the browser uses (one a VPN or proxy extension sets); the browser then asks once to allow reading it
 #, machine
@@ -13517,11 +13690,11 @@ extension	Support MDM	Hỗ trợ MDM
 #. text in the browser extension
 #. check box in the toolbar button's popup: on, downloads go to the app; off, the browser keeps them
 #, machine
-extension	Take downloads from this browser	Nhận tải xuống từ trình duyệt này
+extension	Take downloads from this browser	Tải bằng ứng dụng thay cho trình duyệt
 #. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a button can't act on the download
 #, machine
-extension	That can't be done to this download now.	Không thể thực hiện điều đó với bản tải xuống này ngay bây giờ.
+extension	That can't be done to this download now.	Hiện chưa làm được việc này với lượt tải này.
 #. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a button's action failed
 #, machine
@@ -13549,7 +13722,7 @@ extension	The extension isn't allowed to read this site (the browser's site acce
 #. text in the browser extension
 #. in the toolbar button's popup when the last download the browser kept came from a private window (its name isn't kept); followed by why (one of the declined_* texts)
 #, machine
-extension	The last download was left to the browser.	Bản tải xuống cuối cùng đã được để lại cho trình duyệt.
+extension	The last download was left to the browser.	Lượt tải gần nhất do trình duyệt tự tải.
 #. text in the browser extension
 #. under the list in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when there are more downloads than it shows; keep the name Mister Download Manager as it is
 #, machine
@@ -13594,7 +13767,7 @@ extension	This download's details were too large to hand over	Thông tin của l
 #. text in the browser extension
 #. in the This page tab in the toolbar button's popup when the browser's tab shows one of its own pages (settings, a new tab)
 #, machine
-extension	This isn't a web page: there's nothing to do here.	Đây không phải là trang web: không có gì để làm ở đây.
+extension	This isn't a web page: there's nothing to do here.	Đây không phải trang web nên không có gì để tải.
 #. text in the browser extension
 #. tab in the toolbar button's popup: what can be done on the web page open in the browser (its videos, leaving its site to the browser); short
 #, machine
@@ -13672,7 +13845,7 @@ extension	Wrong code.	Sai mã.
 #. tooltip of the number on the Downloads tab in the toolbar button's popup: how many downloads are running
 #. {count} = a number (keep the braces as they are)
 #, machine
-extension	{count} downloading now	{count} lượt tải xuống đang diễn ra
+extension	{count} downloading now	Đang tải {count} lượt
 #. text in the browser extension
 #. a running download's line in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): how much has come of its size
 #. {size} = a file size such as "4.2 MB" (keep the braces as they are)
@@ -14270,6 +14443,12 @@ menu	H&elp contents	Nội dung &trợ giúp
 #. menu command in the main window
 #, machine
 menu	Hide drop target	Ẩn mục tiêu thả
+#. menu command in macmenu.rs
+#. macOS: the app's own menu in the menu bar: hides all of the app's windows (macOS's own words)
+menu	Hide Mister Download Manager	Ẩn Mister Download Manager
+#. menu command in macmenu.rs
+#. macOS: the app's own menu in the menu bar: hides the other apps' windows (macOS's own words)
+menu	Hide others	Ẩn các ứng dụng khác
 #. menu command in the main window
 #. View → Theme: black and white with strong edges, for low vision
 #, machine
@@ -14480,6 +14659,9 @@ menu	Select &all	Chọn &tất cả
 #. right-click menu: the submenu of the paired MDMs (a phone, another computer) a download can be sent to
 #, machine
 menu	Send to	Gửi đến
+#. menu command in macmenu.rs
+#. macOS: the app's own menu in the menu bar: the submenu of what other apps offer to do (macOS's own word)
+menu	Services	Dịch vụ
 #. menu command in the main window
 #. right-click → Torrent: a window for the torrent's own share limits (share ratio, time shared) and what happens when one is reached
 #. the trailing ... means it opens a window: keep it
@@ -14666,11 +14848,14 @@ toolbar	Add URL	Thêm URL
 toolbar	Delete	Xóa
 #. toolbar button in the main window
 #, machine
-toolbar	Delete Completed	Xóa mục đã hoàn tất
+toolbar	Delete Completed	Xóa mục đã xong
 #. toolbar button in the main window
 #. verb: removes completed downloads whose files are missing from the list
 #, machine
-toolbar	Delete Missing	Xóa mục bị thiếu
+toolbar	Delete Missing	Xóa mục thiếu
+#. toolbar button in the main window
+#. macOS: the toolbar's "..." button: a menu of what else can be done with the list
+toolbar	More actions	Thao tác khác
 #. toolbar button in the main window
 #. plural noun: opens the Options window (settings)
 #, machine
@@ -14686,10 +14871,10 @@ toolbar	Resume	Tiếp tục
 #. toolbar button in the main window
 #. noun: the tool that starts and stops queues on time
 #, machine
-toolbar	Scheduler	Bộ lập lịch
+toolbar	Scheduler	Lập lịch
 #. toolbar button in the main window; toolbar button in phone.rs
 #, machine
-toolbar	Start Queue	Bắt đầu hàng đợi
+toolbar	Start Queue	Chạy hàng đợi
 #. toolbar button in the main window; toolbar button in phonetorrent.rs
 #. verb: stop the selected downloads
 #, machine
@@ -14732,3 +14917,58 @@ unit	{n} MB/sec	{n} MB/giây
 #. {n} = a number (keep the braces as they are)
 #, machine
 unit	{n} Mbit/s	{n} Mbit/s
+	Show the icon in the notification area	Hiện biểu tượng trong vùng thông báo
+	Tray icon off	Đã tắt biểu tượng
+	No icon in the notification area	Không có biểu tượng trong vùng thông báo
+	Closing the window keeps MDM running, without an icon. Start MDM again to bring the window back, or choose Tasks → Exit to quit.	Đóng cửa sổ thì MDM vẫn chạy nhưng không có biểu tượng. Mở lại MDM để hiện cửa sổ, hoặc chọn Tác vụ → Thoát để tắt hẳn.
+	MDM no longer shows an icon in the notification area. If its window is hidden, start MDM again to bring it back.	MDM không còn hiện biểu tượng trong vùng thông báo. Nếu cửa sổ đang ẩn, mở lại MDM để hiện cửa sổ.
+	Unchecked, MDM runs without an icon: start MDM again to bring back a closed window	Khi bỏ chọn, MDM chạy không có biểu tượng: mở lại MDM để hiện cửa sổ đã đóng
+	Started with the computer, its window stays hidden. Start MDM again to show it	Khi khởi động cùng máy, cửa sổ sẽ ẩn. Mở lại MDM để hiện cửa sổ
+	Look at the selected finished download (Quick Look)	Xem nhanh tệp đã tải xong đang chọn (Quick Look)
+	macOS may be keeping MDM off the local network	macOS có thể đang chặn MDM truy cập mạng nội bộ
+	macOS may be keeping MDM from the devices on your local network.	macOS có thể đang chặn MDM kết nối tới các thiết bị trong mạng nội bộ.
+	Key to hold:	Phím cần giữ:
+	Key held while clicking a link to leave it to the browser	Phím giữ khi nhấp liên kết để trình duyệt tự tải
+	Hold {key} while clicking a link to let the browser download it instead of Mister Download Manager.	Giữ {key} khi nhấp liên kết để trình duyệt tự tải thay vì Mister Download Manager.
+	{key}+click the link	{key}+nhấp vào liên kết
+	this site lets only browsers through; {key}+click the link	trang web này chỉ cho phép trình duyệt truy cập; {key}+nhấp vào liên kết
+	Starting the video's download…	Đang bắt đầu tải video…
+	Reading the page...	Đang đọc trang...
+	No files found at this address	Không tìm thấy tệp nào ở địa chỉ này
+	This video	Video này
+	The whole playlist	Cả danh sách phát
+	Video in a playlist	Video trong danh sách phát
+	This link opens a video in a playlist. Download only this video, or every video of the playlist?	Liên kết này mở một video trong danh sách phát. Chỉ tải video này hay tải mọi video trong danh sách?
+	Thumbnail only	Chỉ ảnh thu nhỏ
+	Thumbnail only saves the picture, without the video	Chỉ lưu ảnh thu nhỏ, không tải video
+	The site gives no thumbnail for this video	Trang web không có ảnh thu nhỏ cho video này
+	When several download windows are open	Khi mở nhiều cửa sổ tải
+	Over each other, a step apart	Xếp chồng, lệch nhau một chút
+	Side by side in a corner of the screen	Cạnh nhau ở một góc màn hình
+	Download windows: side by side in a corner	Cửa sổ tải: cạnh nhau ở một góc
+	On macOS, they always open over each other.	Trên macOS, chúng luôn mở chồng lên nhau.
+@plural	{n} file left out: its name is in Excluded file names|{n} files left out: their names are in Excluded file names	{n} tệp bị bỏ ra vì tên nằm trong Tên tệp bị loại trừ
+	Cookie and Authorization on to unprotected (http) addresses	Gửi cả Cookie và Authorization tới địa chỉ không bảo mật (http)
+	Country	Quốc gia
+	encrypted	đã mã hóa
+	incoming	kết nối đến
+	every file of it is an excluded name	mọi tệp đều thuộc danh sách tên bị loại trừ
+	Excluded	Bị loại trừ
+	For every torrent added from now on, also those added without asking.	Áp dụng cho mọi torrent thêm từ bây giờ, kể cả torrent thêm mà không hỏi.
+	Nothing was downloaded: every file of this torrent is an excluded name	Không tải gì: mọi tệp của torrent này đều thuộc danh sách tên bị loại trừ
+	Send Cookie and Authorization on to unprotected (http) addresses	Gửi cả Cookie và Authorization tới địa chỉ không bảo mật (http)
+	The block lists couldn't be downloaded.	Không tải được danh sách chặn.
+	the server answered {status}: a secure page or link led to this unprotected (http) address, so MDM didn't send it the site rule's Cookie and Authorization. To send them, tick "{box}" in Options → Connection → Site rules	máy chủ trả lời {status}: một trang hoặc liên kết bảo mật dẫn tới địa chỉ không bảo mật (http) này, nên MDM không gửi Cookie và Authorization của quy tắc trang web. Muốn gửi, hãy đánh dấu "{box}" trong Tùy chọn → Kết nối → Quy tắc trang web
+	When a secure (https) page or link leads to an unprotected (http) address, this rule's Cookie and Authorization go there too, where others on your network could read them. An http address you add yourself always gets them.	Khi một trang hoặc liên kết bảo mật (https) dẫn tới địa chỉ không bảo mật (http), Cookie và Authorization của quy tắc này cũng được gửi tới đó, và người khác trong mạng của bạn có thể đọc được. Địa chỉ http do bạn tự thêm thì luôn được gửi.
+	YouTube didn't give this video. yt-dlp may be out of date (Helpers... → Check for updates), or a VPN or a network many people share may be why: look it up again without it, or choose your browser in Options → Sites Logins → Cookies for video sites. ({error})	YouTube không trả về video này. Có thể yt-dlp đã cũ (Trợ giúp... → Kiểm tra bản cập nhật), hoặc do VPN hay mạng có nhiều người dùng chung: hãy tắt VPN hoặc đổi mạng rồi thử lại, hoặc chọn trình duyệt của bạn trong Tùy chọn → Đăng nhập trang web → Cookie cho các trang web video. ({error})
+	YouTube didn't give this video. yt-dlp may be out of date (Helpers... → Check for updates), or a VPN or a network many people share may be why: look it up again without it, or later. ({error})	YouTube không trả về video này. Có thể yt-dlp đã cũ (Trợ giúp... → Kiểm tra bản cập nhật), hoặc do VPN hay mạng có nhiều người dùng chung: hãy tắt VPN hoặc đổi mạng rồi thử lại, hoặc để lúc khác. ({error})
+	{live} connected (seeds: {seeds}, others: {others}), {known} known	{live} đã kết nối (seed: {seeds}, khác: {others}), {known} đã biết
+	{site}: this computer's own sign-in is kept, so "{box}" stays off	{site}: vẫn dùng đăng nhập lưu trên máy này, nên "{box}" vẫn tắt
+	{total} in all, {now} since it last started	tổng cộng {total}, {now} từ lần bắt đầu gần nhất
+column	Seeds	Seed
+menu	Sort	Sắp xếp
+	If macOS is asking about devices on your local network, choose Allow. Otherwise open System Settings → Privacy & Security → Local Network and turn on Mister Download Manager. If it is already on, check that the device is on and that no VPN is in the way.	Nếu macOS đang hỏi về các thiết bị trong mạng nội bộ, hãy chọn Cho phép. Nếu không, mở Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Mạng cục bộ rồi bật Mister Download Manager. Nếu đã bật, hãy kiểm tra thiết bị kia đang mở và không có VPN chặn giữa.
+	MDM's ffmpeg can't start, and MDM couldn't install it again: {error}. Resume tries once more	ffmpeg của MDM không chạy được và MDM không cài lại được: {error}. Bấm Tiếp tục để thử lại
+	MDM's ffmpeg can't start, even installed again: a security program may be removing or blocking it. Allow this folder there, then press Resume after 10 minutes: {folder}	ffmpeg của MDM không chạy được dù đã cài lại: có thể một chương trình bảo mật đang xóa hoặc chặn nó. Hãy cho phép thư mục này trong chương trình đó, rồi bấm Tiếp tục sau 10 phút: {folder}
+	the file it saved has no picture, though the quality chosen ({quality}) is a video. The file stays in the folder ({files}); deleting the download with "Also delete the file from disk" removes it	tệp đã lưu không có hình, dù chất lượng đã chọn ({quality}) là video. Tệp vẫn nằm trong thư mục ({files}); xóa lượt tải kèm "Đồng thời xóa tệp khỏi đĩa" thì tệp cũng bị xóa
+	the server sent only {sent} where the browser's file is {size} (a link that works once, or only in the browser): {key}+click the link to let the browser download it	máy chủ chỉ gửi {sent} trong khi tệp trên trình duyệt là {size} (liên kết chỉ dùng được một lần, hoặc chỉ dùng được trong trình duyệt): giữ {key} rồi bấm vào liên kết để trình duyệt tự tải
