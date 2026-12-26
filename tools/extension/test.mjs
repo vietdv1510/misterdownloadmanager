@@ -5072,6 +5072,13 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
   assert.equal(tiny.list, 84);
   assert.ok(150 + tiny.top >= 8, "tiny: never past the window's top");
   assert.ok(fn("placeMenu").includes("menuFit("), "placeMenu places the menu with menuFit");
+  // The hover tip is whole in the window too: over the button at its foot.
+  const tipTop = make(["tipTop"], "tipTop");
+  assert.equal(tipTop(100, 48, 900, 36), 36, "room below");
+  assert.equal(tipTop(808, 48, 900, 36), 36, "just room below");
+  assert.equal(tipTop(809, 48, 900, 36), -54, "over the button");
+  assert.equal(tipTop(20, 48, 90, 36), 36, "no room either side: below");
+  assert.ok(fn("placeTip").includes("tipTop("), "placeTip places the tip with tipTop");
   // #1582: where the page is asked what lies under a spot the button would take (onControl).
   // Bilibili's player keeps a feedback button (54 x 24) at its top right, 12 px from its edge, in
   // view while the pointer moves over the player: on a 1550 px wide player the button's default
@@ -5468,22 +5475,44 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
     assert.ok(fn("position").includes('pill.classList.toggle("compact", compactFor(size, vr.width, vr.height, fullWidth, INSET, isFeed(video)));'), "position: compact from the setting, the video's size and its feed");
   }
   // The button fades instead of vanishing (feedback 2026-11-23): full while the pointer moves over
-  // the video, faint 1.5 s after it rests or 0.4 s after it left (on its way to a button outside
-  // the player, #1735), gone 3 s later; full whenever it is wanted (the pointer on it, its menu, a
+  // the video, fading 1.5 s after it rests, in one go of 0.3 s; gone at once as it leaves the video,
+  // but on its way to a button outside the player (#1735; 0.9 s); full whenever it is wanted (the pointer on it, its menu, a
   // drag, the keyboard).
   {
     const fadeState = make(["fadeState"], "fadeState");
-    const f = (held, over, sinceMove, sinceOver) => fadeState(held, over, sinceMove, sinceOver, 1500, 400, 3000);
+    const f = (held, over, sinceMove, sinceOver) => fadeState(held, over, sinceMove, sinceOver, 1500, 900, 300);
     assert.equal(f(false, true, 0, 0), "full", "the pointer moving over the video");
     assert.equal(f(false, true, 1499, 0), "full");
-    assert.equal(f(false, true, 1500, 0), "faint", "rested 1.5 s: faint");
-    assert.equal(f(false, true, 4499, 0), "faint");
-    assert.equal(f(false, true, 4500, 0), "gone", "and gone 3 s after");
-    assert.equal(f(false, false, 0, 399), "full", "just left (towards a button outside the player): still whole");
-    assert.equal(f(false, false, 0, 400), "faint", "left: faint");
-    assert.equal(f(false, false, 0, 3400), "gone", "and gone");
+    assert.equal(f(false, true, 1500, 0), "faint", "rested 1.5 s: fading");
+    assert.equal(f(false, true, 1799, 0), "faint");
+    assert.equal(f(false, true, 1800, 0), "gone", "and gone 0.3 s after");
+    assert.equal(f(false, false, 0, 899), "full", "on the way to a button outside the player: still whole");
+    assert.equal(f(false, false, 0, 900), "faint", "left: fading");
+    assert.equal(f(false, false, 0, 1200), "gone", "and gone");
     for (const [move, over] of [[99999, 99999], [0, 99999], [99999, 0]]) assert.equal(f(true, false, move, over), "full", "wanted: whole");
-    assert.ok(/const IDLE_MS = 1500;\s*const LEAVE_MS = 400;\s*const FAINT_MS = 3000;/.test(source), "its times");
+    assert.ok(/const IDLE_MS = 1500;\s*const LEAVE_MS = 900;\s*const FAINT_MS = 300;/.test(source), "its times");
+    // The pointer off the video: gone at once, but in the strip between it and its button.
+    const headed = make(["headed"], "headed");
+    const box = (left, top, right, bottom) => ({ left, top, right, bottom });
+    const player = box(100, 100, 900, 500), below = box(700, 506, 900, 536), over = box(700, 64, 900, 94);
+    for (const [x, y, b, yes, why] of [
+      [800, 503, below, true, "between the video and the button under it"],
+      [690, 515, below, true, "a little beside it"],
+      [300, 503, below, false, "under the video, far from the button"],
+      [800, 560, below, false, "past the button"],
+      [950, 300, below, false, "off the video's side"],
+      [-1, -1, below, false, "out of the window"],
+      [800, 97, over, true, "to the button above"],
+      [800, 503, over, false, "the other side"],
+      [903, 300, box(906, 280, 940, 310), true, "to one at its side"],
+      [905, 120, box(700, 108, 892, 138), false, "a button inside: none"],
+    ]) assert.equal(headed({ x, y }, player, b, 16), yes, why);
+    assert.ok(fn("tick").includes("if (!over && !wanted && !keyed && !headed(pointer, r, pill.getBoundingClientRect(), 16)) return hide();"), "tick: gone as the pointer leaves the video");
+    assert.ok(fn("look").includes("pointer.y < pageBar(v)"), "look: a page's bar over the video is off it");
+    {
+      const out = (e) => new Function(`let pointer = { x: 5, y: 5 }; ${fn("onOut")} onOut(${JSON.stringify(e)}); return pointer.x;`)();
+      assert.deepEqual([out({ relatedTarget: null, pointerType: "mouse" }), out({ relatedTarget: {}, pointerType: "mouse" }), out({ relatedTarget: null, pointerType: "touch" })], [-1, 5, 5], "out of the window; to another element; a finger lifted");
+    }
     const tick = fn("tick");
     assert.ok(tick.includes("const wanted = onButton || menuOpen || Boolean(dragging) || keyboardOn();"), "tick: wanted while on it, its menu, a drag, the keyboard");
     // #3015: the keyboard's focus on the player keeps it whole only IDLE_MS after the last key, as
@@ -5499,9 +5528,9 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
     // A show right after a hide (the pointer's move landing just after a fullscreen change hid it)
     // isn't taken away by the hide's delayed display: none.
     assert.ok(fn("show").includes("clearTimeout(hideTimer);") && fn("hide").includes("hideTimer = setTimeout("), "show cancels a hide's pending display: none");
-    assert.ok(/\.pill\.shown\.faint \{ opacity: \.3;/.test(source) && /\.pill\.shown\.faint:hover, \.pill\.shown\.faint:focus-within \{ opacity: 1;/.test(source), "faint: whole again under the pointer and the keyboard at once");
+    assert.ok(/\.pill\.shown\.faint \{ opacity: 0; transition-duration: \.3s;/.test(source) && /\.pill\.shown\.faint:hover, \.pill\.shown\.faint:focus-within \{ opacity: 1;/.test(source), "faint: whole again under the pointer and the keyboard at once");
     assert.ok(/@media \(prefers-reduced-motion: reduce\) \{\s*\.pill \{ transition: none;/.test(source), "reduced motion: no fade's motion");
-    ok("video.js: the button fades to faint, then goes; whole while wanted (#1735's feedback)");
+    ok("video.js: the button fades away in one go; whole while wanted (#1735's feedback)");
   }
   // Where it sits (#1735): a spot on the video's edge, or outside the player next to it; snapped to
   // the edge's corners and middle; remembered per site; mirrored for right to left.
@@ -5563,7 +5592,38 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
     assert.equal(w.edgeOf({ x: 0.5, y: 0.02 }), "top");
     // Wired: the drag, the guide, kept per site (not in a private window), its corner mirrored.
     assert.ok(source.includes("dragging.at = dragAt(r, w, h, e.clientX - dragging.dx, e.clientY - dragging.dy, INSET);"), "the drag: inside or out");
-    assert.ok(fn("position").includes("const p = spotAt(r, w, h, at, INSET, GAP, view());"), "position: inside or out, where it fits");
+    assert.ok(fn("position").includes("const p = spotAt(r, w, h, at, INSET, GAP, seen);"), "position: inside or out, where it fits");
+    // A header the page keeps at the window's top (YouTube's): neither over it, nor inside the
+    // video where it has scrolled under it.
+    assert.deepEqual(plain(w.spotAt(r, 40, 30, { x: 1, y: 0, out: true, side: "top" }, 8, 6, { ...view, top: 164 })), { left: 700, top: 164, out: true }, "just under the page's bar");
+    assert.equal(w.spotAt(r, 40, 30, { x: 1, y: 0, out: true, side: "top" }, 8, 6, { ...view, top: 165 }).out, false, "never over the page's bar");
+    assert.ok(fn("position").includes("Math.max(r.top, seen.top) + INSET"), "position: below the page's bar");
+    {
+      const el = (position, box, parentElement = null) => ({ position, parentElement, contains: () => false, getBoundingClientRect: () => box });
+      const video = { getBoundingClientRect: () => ({ left: 0, right: 900, width: 900, top: -40 }), contains: (e) => e === video };
+      const bottomOf = (stack) =>
+        new Function("video", "root", "document", "getComputedStyle", "innerWidth", "innerHeight", "AUTO_MS", `let bar = { v: null, y: 0, t: 0, bottom: 0 }; ${fn("pageBar")} return pageBar();`)(
+          video, {}, { elementsFromPoint: () => stack }, (e) => ({ position: e.position }), 1280, 800, 400);
+      const header = el("fixed", { width: 1280, height: 56, bottom: 56 });
+      assert.equal(bottomOf([el("static", {}, header), header, video]), 56, "a header over the video");
+      assert.equal(bottomOf([video, header]), 0, "a header under the video");
+      assert.equal(bottomOf([el("fixed", { width: 1280, height: 800, bottom: 800 }), video]), 0, "a layer over the whole page is no bar");
+      assert.equal(bottomOf([el("fixed", { width: 120, height: 40, bottom: 48 }), video]), 0, "nor is a small button");
+    }
+    // Scrolled away from its video (down to the comments), the button goes with it.
+    {
+      const out = make(["scrolledOut"], "scrolledOut");
+      const seen = { width: 1280, height: 800, top: 56 };
+      const at = (top, height = 480) => out({ top, bottom: top + height, height }, 30, 8, seen);
+      assert.equal(at(68), false, "whole on screen");
+      assert.equal(at(-378), false, "just enough of it left under the page's bar");
+      assert.equal(at(-379), true, "gone under the page's bar");
+      assert.equal(at(-900), true, "scrolled far past");
+      assert.equal(at(760), true, "not yet up from the window's foot");
+      assert.equal(at(100, 40), false, "a low player, whole");
+      assert.ok(fn("tick").includes("if (!(menuOpen || dragging || keyboardOn()) && outOfSight(video)) return hide();"), "tick: gone with its video");
+      assert.ok(fn("look").includes("(!menuOpen && (outOfSight(v) ||"), "look: not over what is left of it");
+    }
     assert.ok(fn("remember").includes("if (PRIVATE) return;"), "remember: never in a private window");
     assert.ok(/remember\("positions", place\);/.test(source), "a drag's spot kept for the site");
     assert.ok(source.includes('const HOME = { x: rtl ? 0 : 1, y: 0, out: true, side: "top" };'), "its own place: above the top's end, outside the player (the top left right to left)");
@@ -10182,6 +10242,38 @@ const until = async (what, ms, check) => {
   await fresh(quoted);
   assert.equal(await over({ duration: 4 }), video, "two as long: not guessed anew");
   ok("video button: on a page of several players each video sends its own stream (#3244)");
+}
+{
+  // A YouTube video whose player streams (HLS): each stream there is one picture size without its
+  // sound, and the first may be an ad's or the last video's. Looked up and sent by its page, which
+  // has every quality and the sound; the streams are not listed either.
+  const watch = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  const part = "https://manifest.googlevideo.com/api/manifest/hls_playlist/expire/1/id/a/itag/614/playlist/index.m3u8";
+  const master = "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1/id/a/file/index.m3u8";
+  const ask = (listeners, m, sender) => new Promise((r) => listeners.message(m, sender, (x) => r(JSON.parse(JSON.stringify(x)))));
+  const hls = [{ name: "Content-Type", value: "application/vnd.apple.mpegurl" }];
+  for (const firefox of [false, true]) {
+    for (const streams of [[part], [part, master], [master, part]]) {
+      const tabs = { 5: { id: 5, url: watch, title: "A song - YouTube" } };
+      const { api, calls, listeners } = fakeApi({ firefox, tabs, rules: { videoLookup: true }, lookup: () => ({ ok: true, lookup: { state: "pending", token: "t1" } }) });
+      load(api, firefox);
+      await settle();
+      for (const url of streams) listeners.responseStarted({ tabId: 5, frameId: 0, type: "xmlhttprequest", statusCode: 200, url, responseHeaders: hls });
+      await settle();
+      const sender = { id: "ours", url: watch, frameId: 0, tab: { id: 5, url: watch, incognito: false } };
+      await ask(listeners, { type: "video-lookup", url: watch, src: "blob:https://www.youtube.com/1", title: "" }, sender);
+      const { videoLookup } = natives(calls).find((m) => m.videoLookup);
+      assert.equal(videoLookup.page, watch);
+      assert.equal(videoLookup.src, undefined, "looked up by its page");
+      await ask(listeners, { type: "video", url: watch }, sender);
+      const sent = natives(calls).filter((m) => m.video).at(-1);
+      assert.equal(sent.url, watch);
+      assert.equal(sent.src, undefined, "sent by its page");
+      const list = await ask(listeners, { type: "media", tab: 5 }, { id: "ours", url: "chrome-extension://ours/popup.html" });
+      assert.ok(!JSON.stringify(list).includes("hls_playlist"), "a picture without its sound is not listed");
+    }
+  }
+  ok("YouTube: a video goes by its page, never by a stream without its sound");
 }
 assert.deepEqual(complaints, [], "nothing written to the console as an error or warning");
 

@@ -35,11 +35,12 @@
   const MIN_AUDIO_H = 24;
   const CLIP_S = 15;
   // Shown this long after the pointer last moved over the video, kept while it is on the button
-  // (#741: 1.5 s, it was 2.6); then faint (still there to find, over less of the picture) for
-  // FAINT_MS before it goes, and faint LEAVE_MS after the pointer left the video (fadeState).
+  // (#741: 1.5 s, it was 2.6); then it fades away in one go, FAINT_MS long (fadeState, "faint").
+  // The pointer off the video: gone at once, but for LEAVE_MS on the way to a button outside the
+  // player (headed).
   const IDLE_MS = 1500;
-  const LEAVE_MS = 400;
-  const FAINT_MS = 3000;
+  const LEAVE_MS = 900;
+  const FAINT_MS = 300;
   const INSET = 8;
   // Outside the player (#1735): this far from its edge.
   const GAP = 6;
@@ -1109,10 +1110,20 @@
     return Boolean(feed) || videoWidth < 640 || videoHeight < 300;
   }
 
-  // How much of it shows (#1735's feedback): "full", "faint" (there to find, over less of the
-  // picture) or "gone". Full while it is wanted (`held`: the pointer on it, its menu, a drag, the
+  // Off the video (`r`) at `p`, on the way to its button (`b`) outside it: in the strip between
+  // the two, the button's length and `side` more at each end. A button inside has none.
+  function headed(p, r, b, side) {
+    const under = b.top >= r.bottom, above = b.bottom <= r.top, after = b.left >= r.right, before = b.right <= r.left;
+    if (!(under || above || after || before)) return false;
+    const [left, right] = after ? [r.right, b.right] : before ? [b.left, r.left] : [b.left - side, b.right + side];
+    const [top, bottom] = under ? [r.bottom, b.bottom] : above ? [b.top, r.top] : [b.top - side, b.bottom + side];
+    return p.x >= left && p.x <= right && p.y >= top && p.y <= bottom;
+  }
+
+  // How much of it shows (#1735's feedback): "full", "faint" (fading away) or
+  // "gone". Full while it is wanted (`held`: the pointer on it, its menu, a drag, the
   // keyboard) and while the pointer moves over the video; faint IDLE_MS after it rests there, or
-  // LEAVE_MS after it left the video (on its way to a button outside the player too); gone
+  // LEAVE_MS after it left the video on its way to a button outside the player (headed); gone
   // FAINT_MS after that. `sinceMove`, `sinceOver`: ms since the pointer last moved, and was over
   // the video.
   function fadeState(held, over, sinceMove, sinceOver, idleMs, leaveMs, faintMs) {
@@ -1143,6 +1154,13 @@
     const list = Math.floor(Math.max(Math.min(MIN_LIST, listFull), listFull - (natural - Math.max(below, above))));
     const shown = natural - listFull + list;
     return { top: down ? gap : Math.round(Math.max(-shown - 6, MARGIN - top)), list };
+  }
+
+  // Where the hover tip, `h` tall, goes from the button's `top`: under it (`gap` px down), or over
+  // it when only there it is whole.
+  function tipTop(top, h, viewH, gap) {
+    const MARGIN = 8;
+    return top + gap + h > viewH - MARGIN && top - 6 - h >= MARGIN ? -h - 6 : gap;
   }
 
   // ---- the menu's filters (#1735): plain functions, run as they are by tools/extension/test.mjs.
@@ -1410,9 +1428,9 @@
   user-select: none; -webkit-user-select: none; touch-action: none;
 }
 .pill.shown { opacity: 1; transform: none; }
-/* Faint (fadeState): still there to find, over less of the picture; whole again under the
-   pointer or the keyboard at once. */
-.pill.shown.faint { opacity: .3; transition-duration: .4s; }
+/* Faint (fadeState): fading away, in one go; whole again under the pointer or the keyboard at
+   once. */
+.pill.shown.faint { opacity: 0; transition-duration: .3s; }
 .pill.shown.faint:hover, .pill.shown.faint:focus-within { opacity: 1; transition-duration: .1s; }
 button {
   /* all: unset resets box-sizing too, past the rule above: without it a menu item's 100 % width
@@ -2549,8 +2567,40 @@ button:focus-visible { outline: none; }
     return auto.at;
   }
 
-  // The window's size: where a spot outside the player must fit.
-  const view = () => ({ width: innerWidth, height: innerHeight });
+  // The bottom of the bar the page keeps at the window's top over its content (a site's header,
+  // fixed or sticky), 0 without one: a video scrolls under it, the button stays below it.
+  let bar = { v: null, y: 0, t: 0, bottom: 0 };
+  function pageBar(v = video) {
+    const r = v.getBoundingClientRect();
+    const now = Date.now();
+    if (bar.v === v && bar.y === r.top && now - bar.t < AUTO_MS) return bar.bottom;
+    const PROBE = 4;
+    let bottom = 0;
+    for (const x of [r.left + r.width / 2, r.right - 24]) {
+      for (const el of document.elementsFromPoint(Math.min(Math.max(x, 1), innerWidth - 1), PROBE)) {
+        if (el === root) continue;
+        if (el === v || el.contains(v)) break;
+        for (let e = el; e && !e.contains(v); e = e.parentElement) {
+          const p = getComputedStyle(e).position;
+          if (p !== "fixed" && p !== "sticky") continue;
+          const q = e.getBoundingClientRect();
+          if (q.height < innerHeight / 3 && q.width > innerWidth / 2) bottom = Math.max(bottom, q.bottom);
+        }
+      }
+    }
+    bar = { v, y: r.top, t: now, bottom };
+    return bottom;
+  }
+
+  // The window's size, less the page's bar at its top: where a spot outside the player must fit.
+  const view = (v = video) => ({ width: innerWidth, height: innerHeight, top: pageBar(v) });
+
+  // Scrolled out of the window, or under the page's bar: less of the video (`r`) is on screen than
+  // the button, `h` tall, needs.
+  function scrolledOut(r, h, inset, view) {
+    return Math.min(r.bottom, view.height) - Math.max(r.top, view.top) < Math.min(h + 2 * inset, r.height);
+  }
+  const outOfSight = (v) => scrolledOut(v.getBoundingClientRect(), pill.offsetHeight || 30, INSET, view(v));
 
   function position() {
     if (!video) return;
@@ -2575,18 +2625,19 @@ button:focus-visible { outline: none; }
       }
       pinned.w = w;
       if (menuOpen) placeMenu(pinned.top, pinned.left, w);
-      placeTip(pinned.left, w);
+      placeTip(pinned.top, pinned.left, w);
       return;
     }
     // Held for a video gone (#503): where it was, not a corner found anew over what the page
     // shows there now.
     const h = pill.offsetHeight || 30;
     const at = dragging ? dragging.at : held && !chosen ? held.at : spot(r, w, h);
-    const p = spotAt(r, w, h, at, INSET, GAP, view());
+    const seen = view();
+    const p = spotAt(r, w, h, at, INSET, GAP, seen);
     const left = p.left;
     // Over the part of the video on screen: one scrolled half out keeps its button in view.
     // Outside the player it is where it fits (spotAt).
-    const visTop = Math.max(r.top, 0) + INSET;
+    const visTop = Math.max(r.top, seen.top) + INSET;
     const visBottom = Math.min(r.bottom, innerHeight) - INSET - h;
     const top = p.out ? p.top : Math.min(Math.max(p.top, visTop), Math.max(visTop, visBottom));
     root.style.setProperty("transform", `translate(${Math.round(left)}px, ${Math.round(top)}px)`, "important");
@@ -2595,7 +2646,7 @@ button:focus-visible { outline: none; }
     const edge = edgeOf(at);
     pinned = { v: video, left, top, w, from: left, to: left + w, end: p.out && (edge === "left" || edge === "right") ? edge === "left" : at.x > 0.5 };
     if (menuOpen) placeMenu(top, left, w);
-    placeTip(left, w);
+    placeTip(top, left, w);
     if (dragging && dragging.moved) drawGuide(r, w, h, left, top);
   }
 
@@ -2618,9 +2669,10 @@ button:focus-visible { outline: none; }
     menu.style.left = towardEnd(left, w) ? `${w - menu.offsetWidth}px` : "0";
   }
 
-  function placeTip(left, w) {
+  // The tip below the button, or above it where the window ends before the tip does.
+  function placeTip(top, left, w) {
     if (tip.classList.contains("on")) {
-      tip.style.top = `${(pill.offsetHeight || 30) + 6}px`;
+      tip.style.top = `${tipTop(top, tip.offsetHeight, innerHeight, (pill.offsetHeight || 30) + 6)}px`;
       tip.style.left = towardEnd(left, w) ? `${w - tip.offsetWidth}px` : "0";
     }
   }
@@ -2715,8 +2767,8 @@ button:focus-visible { outline: none; }
 
   // Where the button's corner goes for a spot, over the video's rectangle `r` (the button `w` by
   // `h`): `inset` inside its edges, or outside it, `gap` from its side. Outside only where it fits
-  // in the window (`view`): a player as wide as the window, at its top or in full screen keeps it
-  // inside, on that edge. `out`: it is outside.
+  // in the window (`view`, below a bar the page keeps down to its `top`): a player as wide as the
+  // window, at its top or in full screen keeps it inside, on that edge. `out`: it is outside.
   function spotAt(r, w, h, at, inset, gap, view) {
     if (at.out) {
       const side = edgeOf(at);
@@ -2727,7 +2779,7 @@ button:focus-visible { outline: none; }
           : side === "bottom" ? { left: alongX, top: r.bottom + gap }
             : side === "left" ? { left: r.left - gap - w, top: alongY }
               : { left: r.right + gap, top: alongY };
-      if (p.left >= 0 && p.top >= 0 && p.left + w <= view.width && p.top + h <= view.height) return { ...p, out: true };
+      if (p.left >= 0 && p.top >= (view.top || 0) && p.left + w <= view.width && p.top + h <= view.height) return { ...p, out: true };
     }
     const roomX = Math.max(0, r.width - w - 2 * inset);
     const roomY = Math.max(0, r.height - h - 2 * inset);
@@ -2947,8 +2999,8 @@ button:focus-visible { outline: none; }
     return { r: lastRect, at: chosen ? place : (auto.v === video && auto.at) || place, d, since: now };
   }
 
-  // While shown: follow the video (scrolling, layout); faint when the pointer rests (IDLE_MS) or
-  // left the video (LEAVE_MS), and gone FAINT_MS later (fadeState).
+  // While shown: follow the video (scrolling, layout); fading when the pointer rests (IDLE_MS)
+  // and gone FAINT_MS later (fadeState); gone at once when the pointer leaves the video.
   function tick() {
     raf = 0;
     if (!video) return hide(true);
@@ -2975,7 +3027,7 @@ button:focus-visible { outline: none; }
     held = null;
     const r = video.getBoundingClientRect();
     const over =
-      pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom;
+      pointer.x >= r.left && pointer.x <= r.right && pointer.y >= Math.max(r.top, pageBar()) && pointer.y <= r.bottom;
     const now = Date.now();
     if (over) lastOver = now;
     const wanted = onButton || menuOpen || Boolean(dragging) || keyboardOn();
@@ -2989,9 +3041,12 @@ button:focus-visible { outline: none; }
     // A key on the player with the keyboard's focus counts as the pointer moving over the video
     // (#3015): faint IDLE_MS after the last one, then gone, the pointer resting or away.
     const keyed = playerFocused();
+    if (!over && !wanted && !keyed && !headed(pointer, r, pill.getBoundingClientRect(), 16)) return hide();
     const sinceMove = now - Math.max(over ? lastMove : 0, keyed ? lastKey : 0);
     const fade = fadeState(wanted, over || keyed, sinceMove, now - lastOver, IDLE_MS, LEAVE_MS, FAINT_MS);
     if (fade === "gone") return hide();
+    // Its video scrolled away (down to the comments): gone with it, not left at the window's edge.
+    if (!(menuOpen || dragging || keyboardOn()) && outOfSight(video)) return hide();
     pill.classList.toggle("faint", fade === "faint");
     position();
     raf = requestAnimationFrame(tick);
@@ -3015,7 +3070,7 @@ button:focus-visible { outline: none; }
     if (video && root.matches(":hover")) return;
     // Kept on its video while its menu is open (pointerTarget).
     const v = pointerTarget(videoAt(pointer.x, pointer.y), video, menuOpen);
-    if (!v) return;
+    if (!v || (!menuOpen && (outOfSight(v) || pointer.y < pageBar(v)))) return;
     if (!answered()) return void ask().then(() => allowed && look());
     show(v);
   }
@@ -3071,7 +3126,7 @@ button:focus-visible { outline: none; }
     tipTimer = setTimeout(() => {
       if (dragging || menuOpen || !root.matches(":hover") || pill.classList.contains("bare")) return;
       tip.classList.add("on");
-      if (pinned) placeTip(pinned.left, pill.offsetWidth);
+      if (pinned) placeTip(pinned.top, pinned.left, pill.offsetWidth);
     }, TIP_MS);
   }
   function tipOff() {
@@ -3841,6 +3896,11 @@ button:focus-visible { outline: none; }
       (isDriveHost && /\/file\/d\/[^/]+\/preview/.test(location.pathname)));
 
   let lastFrameMove = 0;
+  // Out of the window (or of this frame, an embedded player's): off the video too. A finger
+  // lifted says the same, and the button stays for it.
+  function onOut(e) {
+    if (!e.relatedTarget && e.pointerType !== "touch") pointer = { x: -1, y: -1 };
+  }
   function onFrameMove() {
     const now = Date.now();
     if (now - lastFrameMove < 80) return;
@@ -3997,6 +4057,7 @@ button:focus-visible { outline: none; }
     systemScheme.removeEventListener?.("change", rescheme);
     for (const id of schemeTimers) clearTimeout(id);
     removeEventListener("pointermove", onMove, true);
+    removeEventListener("pointerout", onOut, true);
     if (isDriveFrame) removeEventListener("pointermove", onFrameMove, true);
     if (isDriveViewer) ext.runtime?.onMessage?.removeListener(onDriveFramePointer);
     if (isSubframe) ext.runtime?.onMessage?.removeListener(onTopFullscreen);
@@ -4079,6 +4140,7 @@ button:focus-visible { outline: none; }
   // sees them. The same listener again is no new one: listen() may run again.
   function listen() {
     addEventListener("pointermove", onMove, { capture: true, passive: true });
+    addEventListener("pointerout", onOut, { capture: true, passive: true });
     if (isDriveFrame) addEventListener("pointermove", onFrameMove, { capture: true, passive: true });
     addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
     addEventListener("focusin", onFocusIn, true);

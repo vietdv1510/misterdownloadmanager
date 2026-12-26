@@ -1627,6 +1627,8 @@ const MAYBE_MAX = 20;
 // A manifest's own types: HLS's (Apple's and the x- ones), DASH's (and its older video/ name).
 const MANIFEST_TYPE = /mpegurl|dash\+xml|dash\.mpd/;
 const MANIFEST_MAX = 2 << 20;
+// One of YouTube's streams (HLS) by itself: a picture size without its sound, or the sound alone.
+const YOUTUBE_PART = /^https:\/\/manifest\.googlevideo\.com\/api\/manifest\/hls_playlist\//i;
 
 const pathOf = (url) => url.split(/[?#]/)[0];
 const headerOf = (d, name) => ((d.responseHeaders || []).find((h) => h.name.toLowerCase() === name) || {}).value || "";
@@ -1662,6 +1664,7 @@ function subMeta(url, mime) {
 function mediaKind(d) {
   if (d.tabId < 0 || !/^https?:/i.test(d.url) || d.url.length > URL_MAX) return null;
   if (d.statusCode && (d.statusCode < 200 || d.statusCode > 299)) return null;
+  if (YOUTUBE_PART.test(d.url)) return null;
   const mime = headerOf(d, "content-type").split(";")[0].trim().toLowerCase();
   const path = pathOf(d.url).toLowerCase();
   // The address says manifest, the type says it isn't: a page or JSON that names one (SVT Play's
@@ -5077,7 +5080,10 @@ async function videoTarget(m, page, sender) {
   // (`video-played`): goes as its `src`, a feed's or a post's too, with the page's title (the
   // only one there is for it).
   const played = playedItem(tab.id, m.played, sender.frameId || 0);
-  const src = file || (played ? played.url : "") || (post || feed || embedded ? "" : (await streamOver(m.over, sender)) || (await streamFor(sender)));
+  // YouTube's is read by its page: every quality with its sound, where the tab's stream may be an
+  // ad's or the last video's.
+  const paged = youtube && Boolean(named);
+  const src = file || (played ? played.url : "") || (post || feed || embedded || paged ? "" : (await streamOver(m.over, sender)) || (await streamFor(sender)));
   if (!named && !src) return null;
   const own = named || page;
   return {
