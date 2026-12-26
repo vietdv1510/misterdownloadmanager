@@ -281,6 +281,8 @@ enum HeaderDrag {
 }
 
 pub struct ListState {
+    /// The Mac look: how the rows are told apart (`Settings::row_look`).
+    pub row_look: u8,
     /// Display order: data slots, left to right.
     pub order: Vec<usize>,
     pub widths: [f32; COLS],
@@ -323,6 +325,7 @@ pub struct ListState {
 impl Default for ListState {
     fn default() -> Self {
         ListState {
+            row_look: 0,
             order: DEFAULT_ORDER.to_vec(),
             widths: DEFAULT_WIDTHS,
             visible: DEFAULT_VISIBLE,
@@ -834,9 +837,24 @@ pub fn show(
         outer.right() - 1.0,
         outer.bottom() - 1.0,
     );
-    winui::solid(&p, screen(outer), FRAME());
-    fill(&p, l + 1.0, t + 1.0, r - 1.0, b - 1.0, BG());
-    let (cl, ct, cr, cb) = (l + 2.0, t + 2.0, r - 2.0, b - 2.0);
+    let mac = crate::maclook::on();
+    let paged = crate::maclook::paged();
+    let flush = paged && crate::maclook::dark();
+    if mac && !paged {
+        crate::maclook::card(&p, screen(outer));
+    } else if !mac {
+        winui::solid(&p, screen(outer), FRAME());
+        fill(&p, l + 1.0, t + 1.0, r - 1.0, b - 1.0, BG());
+    }
+    // The Mac look's rows keep off the card's round corners, or the page's sides.
+    let side = match (mac, paged) {
+        (_, true) => 8.0,
+        (true, _) => 6.0,
+        _ => 2.0,
+    };
+    let (cl, ct, cr, cb) = (l + side, t + 2.0, r - side, b - 2.0);
+    // Where a taller row's icon and text go, below where a 17-point row's are.
+    let dy = (row_h() - 17.0) / 2.0;
     let font = winui::tahoma();
     // Status at its default width follows the font and the language (#736): a few words to
     // measure, kept by egui from frame to frame.
@@ -852,9 +870,16 @@ pub fn show(
     widen_cjk_headers(
         &mut st.widths,
         &shown_now,
-        crate::i18n::cjk(),
+        crate::i18n::cjk() || mac,
         st.sort,
-        |c| winui::text_width_font(&p, font.clone(), crate::i18n::tc("column", TITLES[c])),
+        |c| {
+            let font = if mac {
+                crate::maclook::segment_font(true)
+            } else {
+                font.clone()
+            };
+            winui::text_width_font(&p, font, crate::i18n::tc("column", TITLES[c]))
+        },
     );
 
     // Scroll bars (notes/ui-spec/scrollbars.md), decided like Win32: each one shows when the
@@ -863,16 +888,21 @@ pub fn show(
     let (client_w, client_h) = (cr - cl + 1.0, cb - ct + 1.0);
     let rows_h = rows.len() as f32 * row_h();
     let menu_key = keyboard(ui, st, rows, focus, client_h, &mut out);
+    // The room they take: on the Mac look's page they lie against the window's own sides.
+    let (bar_w, bar_h) = if paged {
+        (8.0, 14.0)
+    } else {
+        (scrollbar::THICK, scrollbar::THICK)
+    };
     let (mut need_v, mut need_h) = (false, false);
     for _ in 0..2 {
         // An empty list has nothing to scroll to (its empty state is centred in the view).
-        need_h =
-            !rows.is_empty() && content_w > client_w - if need_v { scrollbar::THICK } else { 0.0 };
-        need_v = rows_h > client_h - header_h() - if need_h { scrollbar::THICK } else { 0.0 };
+        need_h = !rows.is_empty() && content_w > client_w - if need_v { bar_w } else { 0.0 };
+        need_v = rows_h > client_h - header_h() - if need_h { bar_h } else { 0.0 };
     }
     // Inclusive right edge of the header and rows, and bottom of the rows.
-    let rr = cr - if need_v { scrollbar::THICK } else { 0.0 };
-    let rb = cb - if need_h { scrollbar::THICK } else { 0.0 };
+    let rr = cr - if need_v { bar_w } else { 0.0 };
+    let rb = cb - if need_h { bar_h } else { 0.0 };
     let row_w = rr - cl + 1.0;
     st.hscroll = st.hscroll.clamp(0.0, (content_w - row_w).max(0.0)).round();
 
@@ -1022,7 +1052,11 @@ pub fn show(
                 tint.unwrap_or(SORTED_BG()),
             );
             // At the cell's right edge, vertically centred in the header.
-            let cx = x1 - 9.0;
+            let cx = if mac && numeric(*c) {
+                x0 + 9.0
+            } else {
+                x1 - 9.0
+            };
             let mid = ct + (header_h() / 2.0).floor() - 2.0;
             let head = screen(Rect::from_min_size(
                 pos2(cx - 3.0, mid),
@@ -1036,7 +1070,18 @@ pub fn show(
         if state != winui::State::Normal || st.sort.is_some_and(|(sc, _)| sc == *c) {
             winui::header_shade(&p, *x0, x1 - 1.0, ct + header_h() - 1.0, hovered);
         }
-        winui::header_divider(&p, *x1, ct, ct + header_h() - 1.0, HEADER_SEP());
+        if !mac {
+            winui::header_divider(&p, *x1, ct, ct + header_h() - 1.0, HEADER_SEP());
+        } else if hresp.hovered() {
+            // Where a column is made wider, shown once the pointer is on the header.
+            let line = egui::Stroke::new(crate::maclook::hairline(&p), SORT_ARROW());
+            let y = ct + 6.0..=ct + header_h() - 6.0;
+            p.vline(
+                winui::mx(*x1),
+                egui::Rangef::new(*y.start(), *y.end()),
+                line,
+            );
+        }
         let mut arrow_room = if st.sort.is_some_and(|(sc, _)| sc == *c) {
             14.0
         } else {
@@ -1048,7 +1093,9 @@ pub fn show(
         let filtered = st.filters[*c].is_some();
         let open = st.filter_open.is_some_and(|(fc, _)| fc == *c);
         let roomy = x1 - x0 >= 44.0;
-        if sortable(*c) && (roomy || filtered || hovered || open) {
+        // The Mac look's at rest has none: they come with the pointer on the header.
+        let at_rest = roomy && (!mac || hresp.hovered());
+        if sortable(*c) && (at_rest || filtered || hovered || open) {
             let fr = funnel_rect(st, *c, *x0, *x1, ct);
             let color = if filtered {
                 FILTER_ON()
@@ -1061,12 +1108,25 @@ pub fn show(
                 p.rect_filled(screen(fr), crate::theme::metrics().part_radius, HEADER_BG());
             }
             funnel(&p, fr, color);
-            if roomy {
+            if roomy && !mac {
                 arrow_room += 14.0;
             }
         }
+        // Its place is kept, so a title doesn't move when it comes.
+        if mac && roomy && sortable(*c) {
+            arrow_room += 14.0;
+        }
         let full = crate::i18n::tc("column", TITLES[*c]);
-        let label = winui::ellipsize(&p, &font, full, x1 - x0 - 10.0 - arrow_room);
+        let font = if mac {
+            crate::maclook::small_font(false)
+        } else {
+            font.clone()
+        };
+        let mut label = winui::ellipsize(&p, &font, full, x1 - x0 - 10.0 - arrow_room);
+        if mac && label.chars().all(|c| c == '.' || c == '…') {
+            // No room for a letter: nothing, its tip says it.
+            label.clear();
+        }
         // A cut title shows whole under the pointer; the one-letter Q says what it is.
         if hovered {
             let tip = if TITLES[*c] == "Q" {
@@ -1083,14 +1143,26 @@ pub fn show(
             *x0..=*x1,
             ct..=ct + header_h(),
         )));
-        text_font(
-            &clip,
-            font.clone(),
-            x0 + 6.0,
-            ct + columns::TITLE_BASELINE,
-            &label,
-            TEXT(),
-        );
+        let (x, base, ink) = if mac {
+            let x = if numeric(*c) {
+                x1 - 8.0 - winui::text_width_font(&p, font.clone(), &label)
+            } else {
+                x0 + 6.0
+            };
+            (
+                x,
+                winui::baseline_in(ct, header_h()),
+                crate::maclook::list_ink(false),
+            )
+        } else {
+            (x0 + 6.0, ct + columns::TITLE_BASELINE, TEXT())
+        };
+        text_font(&clip, font, x, base, &label, ink);
+    }
+    if mac {
+        let line = egui::Stroke::new(crate::maclook::hairline(&p_all), GRID_H());
+        let y = ct + header_h() - line.width / 2.0;
+        p_all.hline(screen(outer).x_range().shrink(line.width), y, line);
     }
 
     // ---- body ------------------------------------------------------------------------------
@@ -1265,6 +1337,38 @@ pub fn show(
     for k in 0..visible {
         let idx = first + k;
         let top = body_top + k as f32 * row_h() - offset;
+        // The Mac look: where a row's tints lie; the dark one's run from side to side of the page.
+        let (from, to) = if flush {
+            (outer.left(), outer.right())
+        } else {
+            (cl - 2.0, rr + 2.0)
+        };
+        let pill = screen(Rect::from_min_max(pos2(from, top), pos2(to, top + row_h())));
+        let tints = p.with_clip_rect(screen(Rect::from_min_max(
+            pos2(from.min(cl - 2.0), body.top()),
+            pos2(to.max(rr + 3.0), body.bottom()),
+        )));
+        let tint = |fill| {
+            if flush {
+                tints.rect_filled(pill, 0.0, fill);
+            } else {
+                crate::maclook::row(&tints, pill, fill);
+            }
+        };
+        // Every other row on grey, down to the list's end, as in Finder; not under an empty
+        // list's own words.
+        let striped = st.row_look == 0 && idx % 2 == 1 && !rows.is_empty();
+        if mac && striped && !selected.get(idx).copied().unwrap_or(false) {
+            tint(crate::maclook::stripe());
+        }
+        // Or a faint line under each download, from side to side as the header's.
+        if mac && st.row_look == 1 && idx < rows.len() {
+            let line = egui::Stroke::new(crate::maclook::hairline(&p), GRID_H());
+            let y = top + row_h() - line.width / 2.0;
+            let across = screen(outer).x_range().shrink(line.width);
+            let within = Rect::from_x_y_ranges(across, screen(body).y_range());
+            p.with_clip_rect(within).hline(across, y, line);
+        }
         if let Some(row) = row_at(idx) {
             let picked = selected.get(idx).copied().unwrap_or(false);
             expose_row(idx, row, picked);
@@ -1283,7 +1387,16 @@ pub fn show(
             // The focused row's dotted outline only once the keyboard is in use, as every
             // control's focus (winui::keyboard_in_use).
             let has_focus = focus == Some(idx) && st.focused && keys_in_use;
-            if sel || has_focus {
+            if mac {
+                if sel {
+                    tint(SELECTED());
+                } else if picked {
+                    tint(winui::SELECTED_INACTIVE());
+                }
+                if has_focus {
+                    crate::maclook::halo(&tints, pill.shrink(2.0), 4.0);
+                }
+            } else if sel || has_focus {
                 // The row above its grid line; the focused row has a dotted outline (every other
                 // pixel), in the fill's inverse on a selected row. Both modes alike.
                 let (right, bottom) = (last_right - 1.0, top + row_h() - 2.0);
@@ -1314,8 +1427,8 @@ pub fn show(
             for (c, x0, x1) in &cols {
                 // The file-type icon sits in the File Name column, wherever it is.
                 let tx = if *c == 0 {
-                    icons.paint_in(ui, &bp, row.icon.clone(), pos2(x0 + 4.0, top));
-                    x0 + 22.0
+                    icons.paint_in(ui, &bp, row.icon.clone(), pos2(x0 + 4.0, top + dy));
+                    x0 + 22.0 + if mac { 3.0 } else { 0.0 }
                 } else if *c == STATUS {
                     let cell = Rect::from_min_max(pos2(*x0, top), pos2(*x1 - 1.0, top + row_h()));
                     let clip = bp.with_clip_rect(screen(cell.intersect(body)));
@@ -1334,19 +1447,31 @@ pub fn show(
                             ui,
                             &clip,
                             crate::icons::private_mark(ink),
-                            screen(Rect::from_min_size(pos2(x, top), egui::vec2(16.0, 16.0))),
+                            screen(Rect::from_min_size(
+                                pos2(x, top + dy),
+                                egui::vec2(16.0, 16.0),
+                            )),
                         );
                         x += 18.0;
                     }
                     // Its status icon before the text (#2008), in every theme; a warning's
                     // mark where it completed with one (#2064).
                     if row.warned {
-                        winui::status_mark(ui, &clip, crate::icons::Mark::Warn, pos2(x, top), sel);
+                        winui::status_mark(
+                            ui,
+                            &clip,
+                            crate::icons::Mark::Warn,
+                            pos2(x, top + dy),
+                            sel,
+                        );
                     } else if row.busy {
-                        let at = screen(Rect::from_min_size(pos2(x, top), egui::vec2(16.0, 16.0)));
+                        let at = screen(Rect::from_min_size(
+                            pos2(x, top + dy),
+                            egui::vec2(16.0, 16.0),
+                        ));
                         crate::torrentdlg::spinner_on(&clip, at.center(), 5.0, sel);
                     } else {
-                        winui::status_icon(ui, &clip, row.status_icon, pos2(x, top), sel);
+                        winui::status_icon(ui, &clip, row.status_icon, pos2(x, top + dy), sel);
                     }
                     x + 18.0
                 } else {
@@ -1355,7 +1480,7 @@ pub fn show(
                 if *c == 1
                     && let Some((mark, _)) = &row.queue
                 {
-                    icons.paint_in(ui, &bp, IconKey::Queue(*mark), pos2(x0 + 2.0, top));
+                    icons.paint_in(ui, &bp, IconKey::Queue(*mark), pos2(x0 + 2.0, top + dy));
                 }
                 let cell = Rect::from_min_max(pos2(*x0, top), pos2(*x1 - 1.0, top + row_h()));
                 if *c == SOURCE {
@@ -1430,17 +1555,59 @@ pub fn show(
                     MUTED()
                 } else if failed {
                     winui::ERROR()
+                } else if mac {
+                    // The name; and how far along what isn't done yet is.
+                    let told = *c == 0 || (*c == STATUS && row.progress.is_some());
+                    crate::maclook::list_ink(told)
                 } else {
                     TEXT()
                 };
-                text_font(&clip, font.clone(), tx, top + 12.0, &s, ink);
+                let mut tx = tx;
+                if mac && numeric(*c) {
+                    tx = tx.max(x1 - 8.0 - winui::text_width_font(&p, font.clone(), &s));
+                } else if mac
+                    && *c == STATUS
+                    && let Some(frac) = row.progress
+                {
+                    // How far along, after the percentage; the bars of all rows start in line.
+                    let hundred = crate::i18n::percent(1.0, 2);
+                    let w = winui::text_width_font(&p, font.clone(), &s)
+                        .max(winui::text_width_font(&p, font.clone(), &hundred));
+                    let bar = Rect::from_min_max(
+                        pos2(tx + w + 8.0, top + row_h() / 2.0 - 2.0),
+                        pos2(*x1 - 12.0, top + row_h() / 2.0 + 2.0),
+                    );
+                    if bar.width() >= 28.0 {
+                        let c = crate::theme::colors();
+                        let running = matches!(
+                            row.status_icon,
+                            crate::icons::StatusIcon::Downloading
+                                | crate::icons::StatusIcon::Seeding
+                        );
+                        let fill = if running {
+                            c.progress_bar
+                        } else {
+                            c.icon_disabled
+                        };
+                        let mirrored = winui::rtl();
+                        crate::maclook::progress(
+                            &clip,
+                            screen(bar),
+                            0.0,
+                            frac as f32,
+                            fill,
+                            mirrored,
+                        );
+                    }
+                }
+                text_font(&clip, font.clone(), tx, top + 12.0 + dy, &s, ink);
             }
         }
         // The grid line is the item's own last row (top + 16), so icons are not clipped; in
         // both modes (dark changes only colours).
         let gy = top + row_h() - 1.0;
         // An empty list has no grid (the empty state stands alone).
-        if !rows.is_empty() {
+        if !mac && !rows.is_empty() {
             fill(&bp, cl, gy, rr, gy, GRID_H());
         }
     }
@@ -1461,7 +1628,7 @@ pub fn show(
         resp.clone().on_hover_text_at_pointer(full);
     }
     filter_box(ui, st);
-    for (_, _, x1) in cols.iter().filter(|_| !rows.is_empty()) {
+    for (_, _, x1) in cols.iter().filter(|_| !mac && !rows.is_empty()) {
         // On the column's last pixel, under its header's divider: one straight line from the
         // header down (#924: it sat a pixel to the right, on the next column's first).
         fill(&bp, *x1, body_top, *x1, rb, GRID_V_RIGHT());
@@ -1496,12 +1663,18 @@ pub fn show(
     }
 
     // ---- scroll bars -----------------------------------------------------------------------
+    // The page's bars end before the window's round corner.
+    let (end_x, end_y) = if paged {
+        (outer.right() - 12.0, outer.bottom() - 12.0)
+    } else {
+        (f32::INFINITY, f32::INFINITY)
+    };
     // Vertical: beside the header too (client top to the corner), in rows.
     if need_v {
         // At the trailing edge: the left in RTL.
         let track = screen(Rect::from_min_max(
             pos2(rr + 1.0, ct),
-            pos2(cr + 1.0, rb + 1.0),
+            pos2(rr + 1.0 + scrollbar::THICK, (rb + 1.0).min(end_y)),
         ));
         let mut pos_rows = shown_scroll / row_h();
         if scrollbar::bar(
@@ -1522,7 +1695,7 @@ pub fn show(
     if need_h {
         let track = screen(Rect::from_min_max(
             pos2(cl, rb + 1.0),
-            pos2(rr + 1.0, cb + 1.0),
+            pos2((rr + 1.0).min(end_x), rb + 1.0 + scrollbar::THICK),
         ));
         let mut x = st.hscroll;
         if scrollbar::bar(
@@ -1539,7 +1712,7 @@ pub fn show(
             ui.ctx().request_repaint();
         }
     }
-    if need_v && need_h {
+    if need_v && need_h && !paged {
         scrollbar::corner(ui, rr + 1.0, rb + 1.0);
     }
 
@@ -1794,6 +1967,19 @@ fn chip(
     // The cell holds the English key (filters match on it); the chip shows it translated.
     let full = crate::i18n::t(label);
     // Room: the pill starts 5 px in, pads its text 6 px each side, and ends 3 px before the cell.
+    if crate::maclook::on() {
+        let label = winui::ellipsize(p, font, full, (x1 - x0 - 9.0).max(0.0));
+        let base = top + 12.0 + (row_h() - 17.0) / 2.0;
+        text_font(
+            p,
+            font.clone(),
+            x0 + 6.0,
+            base,
+            &label,
+            crate::maclook::list_ink(false),
+        );
+        return label != full;
+    }
     let label = &winui::ellipsize(p, font, full, (x1 - x0 - 5.0 - 12.0 - 3.0).max(0.0));
     let w = winui::text_width_font(p, font.clone(), label).round();
     let pill = Rect::from_min_size(
@@ -1812,9 +1998,22 @@ fn chip(
     label != full
 }
 
+/// Columns of numbers: the Mac look ends them at one edge, their titles too.
+fn numeric(col: usize) -> bool {
+    matches!(col, 2 | 4) || [RATE, UPLOAD, PEERS, RATIO, DURATION, AVG_SPEED].contains(&col)
+}
+
 /// Where a column's funnel sits in its header: at the right, left of the sort chevron.
 fn funnel_rect(st: &ListState, col: usize, x0: f32, x1: f32, ct: f32) -> Rect {
     let sorted = st.sort.is_some_and(|(sc, _)| sc == col);
+    if crate::maclook::on() && numeric(col) {
+        // Beside the title, which ends the column there.
+        let left = x0 + if sorted { 16.0 } else { 3.0 };
+        return Rect::from_min_max(
+            pos2(left, ct + 5.0),
+            pos2(left + 12.0, ct + header_h() - 5.0),
+        );
+    }
     let right = x1 - if sorted { 18.0 } else { 4.0 };
     let left = (right - 12.0).max(x0 + 2.0);
     Rect::from_min_max(pos2(left, ct + 6.0), pos2(right, ct + header_h() - 6.0))
@@ -1823,6 +2022,14 @@ fn funnel_rect(st: &ListState, col: usize, x0: f32, x1: f32, ct: f32) -> Rect {
 /// A small funnel: a triangle over a stem, in English rect `rc`.
 fn funnel(p: &egui::Painter, rc: Rect, color: Color32) {
     let rc = winui::rect(rc);
+    if crate::maclook::on() {
+        let at = rc.center();
+        for (y, half) in [(-3.0, 4.0), (0.0, 2.5), (3.0, 1.0)] {
+            let points = [at + egui::vec2(-half, y), at + egui::vec2(half, y)];
+            crate::maclook::stroke(p, &points, 1.2, color);
+        }
+        return;
+    }
     let (cx, top) = (rc.center().x, rc.top() + 1.0);
     p.add(egui::Shape::convex_polygon(
         vec![

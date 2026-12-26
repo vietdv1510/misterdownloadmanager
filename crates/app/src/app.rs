@@ -749,6 +749,10 @@ enum Cmd {
     ToggleCategories,
     /// View → Preview pane, the toolbar's toggle, Alt+P (#1368).
     TogglePreview,
+    /// View → Rows in the list (the Mac look): `Settings::row_look`.
+    RowLook(u8),
+    /// View → Sidebar follows wallpaper (the Mac look's dark one): `Settings::side_paper`.
+    ToggleSidePaper,
     /// View → Dark Mode support.
     ToggleDarkMode,
     /// View → Always dark (#60).
@@ -1615,6 +1619,13 @@ impl RenameCheck {
 
 /// The status strip's height, under the list and the Categories pane.
 const STRIP_H: f32 = 22.0;
+/// The same in the Mac look, where the strip's words are at the foot of the Categories pane: the
+/// list goes on to the window's edge, as far from it as at its side.
+const STRIP_H_MAC: f32 = 3.0;
+/// A second line at the foot of the Categories pane (what runs, over how many there are).
+const STRIP_LINE: f32 = 15.0;
+/// Where the words at that foot begin: under the pane's own icons.
+const STRIP_IN: f32 = 16.0;
 
 impl Cmd {
     /// The key that runs this command anywhere in the main window, as the shortcuts list writes
@@ -2033,6 +2044,7 @@ fn tab_to(from: Option<Pane>, tree_shown: bool, preview_shown: bool, back: bool)
     .filter(|p| match p {
         Pane::Tree => tree_shown,
         Pane::Preview => preview_shown,
+        Pane::Bar => chrome::bar_in_window(),
         _ => true,
     })
     .collect();
@@ -2087,6 +2099,8 @@ pub struct App {
     selection: crate::selection::Selection,
     view: View,
     show_categories: bool,
+    /// Where the list starts beside that pane (English, from the window's side).
+    pane_end: f32,
     /// Rows dragged from the list, while the pointer is in the window (#2692).
     row_drag: Option<RowDrag>,
     /// The node the list was last drawn for (a new one starts at the top).
@@ -2340,6 +2354,8 @@ pub struct App {
     gallery_waits: Vec<(u64, bool, u64)>,
     /// Add category / Properties from the Categories tree.
     category_dlg: Option<crate::categories::CategoryDialog>,
+    #[cfg(target_os = "macos")]
+    profile: crate::macprofile::Profile,
     /// The category dialog was opened by a Download File Info's "+": that window's number (its
     /// result is picked there).
     category_for_file_info: Option<dialogs::Nth>,
@@ -2534,6 +2550,8 @@ pub struct App {
     helper_own: HashMap<u64, Option<u64>>,
     limit_restarts: Vec<u64>,
     find: Option<crate::find::Find>,
+    /// What the Mac look's search field looks for in the list (macsearch.rs).
+    search: crate::macsearch::Search,
     /// The last search, for Find Next.
     last_find: Option<crate::find::Query>,
     /// A message with OK: its window title and message: "Cannot find …", an export that failed…
@@ -3625,6 +3643,7 @@ impl App {
             selection: Default::default(),
             view,
             show_categories,
+            pane_end: 0.0,
             row_drag: None,
             all_open,
             unfinished_open,
@@ -3719,6 +3738,8 @@ impl App {
             scheduler: None,
             options: None,
             category_dlg: None,
+            #[cfg(target_os = "macos")]
+            profile: Default::default(),
             category_for_file_info: None,
             grabber: None,
             page_files: Vec::new(),
@@ -3860,6 +3881,7 @@ impl App {
             helper_own: HashMap::new(),
             limit_restarts: Vec::new(),
             find: None,
+            search: Default::default(),
             last_find: None,
             notice: None,
             netcheck: Default::default(),
@@ -4021,7 +4043,20 @@ impl App {
     fn empty_state(&self, ui: &Ui, body: egui::Rect) -> Option<Cmd> {
         let p = ui.painter();
         let filtered = self.list.filters.iter().any(Option::is_some) && !self.view_ids().is_empty();
-        let (title, why, action, cmd) = if filtered {
+        let searched = self.search.on() && !self.view_ids().is_empty();
+        let (title, why, action, cmd) = if searched {
+            (
+                // i18n: macOS: title in the empty download list, when no file has the name typed in the search field
+                "No file found",
+                // i18n: macOS: in the empty download list, under its title
+                "No file in this view has that name.",
+                match self.view {
+                    View::All => "",
+                    _ => "Show all downloads",
+                },
+                Cmd::ShowAll,
+            )
+        } else if filtered {
             (
                 // i18n: title in the empty download list, when the column filters hide every download
                 "No downloads match the filters",
@@ -4100,7 +4135,7 @@ impl App {
             crate::icons::EmptyIcon::Downloads,
             title,
             why,
-            Some(action),
+            Some(action).filter(|a| !a.is_empty()),
             "empty-action",
         )
         .then_some(cmd)
@@ -4110,14 +4145,24 @@ impl App {
     /// how fast in all (beyond IDM, which has no status bar).
     fn status_strip(&self, ui: &Ui, o: Pos2, w: f32, h: f32, shown: usize) {
         let p = ui.painter();
+        // The room of the Categories pane, where the strip is that pane's foot.
+        let foot = self.strip_in_pane().then(|| self.pane_room());
+        let in_words = self.words_in();
         let top = o.y + h - STRIP_H;
         // Centred in the band it reads as: the strip and the 5 px gap above it, under the panes.
-        let baseline = winui::baseline_in(top - 5.0, STRIP_H + 5.0);
+        // (Beside the user's picture: the picture's middle is the middle of the name and them.)
+        let up = if in_words > 0.0 { 4.0 } else { 0.0 };
+        let baseline = winui::baseline_in(top - 5.0, STRIP_H + 5.0) - up;
         let n = shown as u64;
         let mut left = crate::i18n::tn(n, "{n} download", "{n} downloads");
         let selected = self.selection.ids().len() as u64;
         if selected > 1 {
-            left += "   ";
+            // Beside the Mac look's picture there is room for one of the two.
+            if in_words > 0.0 {
+                left.clear();
+            } else {
+                left += "   ";
+            }
             left += &crate::i18n::tn(selected, "{n} selected", "{n} selected");
         }
         let mut whole = left.clone();
@@ -4134,12 +4179,15 @@ impl App {
             left += "   ";
             left += &short;
         }
-        let right = self.strip_right(p, w);
+        let right = self.strip_right(p, foot.map_or(w, |room| 2.0 * (room + 18.0)));
         // For screen readers, a status bar of what it says (#1190), read with the reader's status
         // bar key (NVDA+End); not a Tab stop, as Windows' status bars aren't. Made first, under
         // the parts that show a cut text whole on hover.
         let strip = ui.interact(
-            egui::Rect::from_min_max(pos2(o.x, top), pos2(o.x + w, o.y + h)),
+            egui::Rect::from_min_max(
+                pos2(o.x, top),
+                pos2(o.x + foot.map_or(w, |room| room + STRIP_IN), o.y + h),
+            ),
             egui::Id::unique("status-strip"),
             egui::Sense::hover(),
         );
@@ -4154,20 +4202,80 @@ impl App {
             true,
             None,
         );
+        // In the sidebar they lie on its glass.
+        let ink = match foot {
+            Some(_) => crate::maclook::side_muted(),
+            None => winui::MUTED(),
+        };
         winui::fit_whole(
             ui,
             p,
-            o.x + 8.0,
+            o.x + foot.map_or(8.0, |_| STRIP_IN + in_words),
             baseline,
             &left,
             &whole,
-            winui::MUTED(),
-            o.x + w / 2.0,
+            ink,
+            o.x + foot.map_or(w / 2.0, |room| STRIP_IN + room),
             "strip-left",
         );
-        if let Some(right) = right {
+        if let (Some(room), Some(right)) = (foot, &right) {
+            winui::fit_whole(
+                ui,
+                p,
+                o.x + STRIP_IN + in_words,
+                baseline - STRIP_LINE,
+                right,
+                right,
+                ink,
+                o.x + STRIP_IN + room,
+                "strip-right",
+            );
+        } else if let Some(right) = right {
             winui::text_right(p, o.x + w - 10.0, baseline, &right, winui::MUTED());
         }
+    }
+
+    /// Whether the status strip's words are at the foot of the Categories pane (the Mac look,
+    /// while that pane shows): a strip right across the window under the list held one of them.
+    fn strip_in_pane(&self) -> bool {
+        crate::maclook::on() && self.show_categories
+    }
+
+    /// How far in they begin there: after the user's picture (macprofile.rs).
+    fn words_in(&self) -> f32 {
+        #[cfg(target_os = "macos")]
+        if self.strip_in_pane() {
+            return crate::macprofile::WORDS;
+        }
+        0.0
+    }
+
+    /// The room for them there.
+    fn pane_room(&self) -> f32 {
+        (self.settings.categories_width as f32).max(100.0) - STRIP_IN
+    }
+
+    /// What the list and the preview pane leave under them.
+    fn strip_h(&self) -> f32 {
+        if self.strip_in_pane() {
+            STRIP_H_MAC
+        } else {
+            STRIP_H
+        }
+    }
+
+    /// What the Categories pane leaves under it: a line more while there is more to say.
+    fn pane_foot(&self) -> f32 {
+        let more = self.strip_in_pane()
+            && (self.activity().is_some()
+                || self.limiter_hint().is_some()
+                || self.importing.pending().next().is_some());
+        let own = STRIP_H + if more { STRIP_LINE } else { 0.0 };
+        #[cfg(target_os = "macos")]
+        if self.strip_in_pane() {
+            return own - STRIP_H + crate::macprofile::FOOT;
+        }
+        own
     }
 
     /// What waits for the user and shows nowhere else: downloads finished while Download complete
@@ -4268,7 +4376,10 @@ impl App {
     /// [`Self::shown_ids`]'s downloads, as their places in `self.items`. A column filter works
     /// out only its own column's text for each download, not the whole row (#2726).
     fn list_order(&self) -> Vec<usize> {
-        let order = self.view_order();
+        let mut order = self.view_order();
+        if self.search.on() {
+            order.retain(|k| self.search.finds(&self.items[*k].file_name));
+        }
         if !list::filtering(&self.list) {
             return order;
         }
@@ -9353,6 +9464,42 @@ impl App {
             }
             self.run(cmd, None, ctx);
         }
+        // macOS, the Mac look: the main window is named after what its list shows, as Finder's.
+        #[cfg(target_os = "macos")]
+        crate::unix::macos_name_main(crate::macmenu::on().then(|| self.view_name()).as_deref());
+        #[cfg(target_os = "macos")]
+        crate::unix::paper::want(self.settings.side_paper);
+        // Its toolbar, in the title bar, the title over the list under it.
+        #[cfg(target_os = "macos")]
+        {
+            let on = crate::macmenu::on();
+            let pane = self.pane_end * ctx.zoom_factor();
+            let c = crate::theme::colors();
+            let line = crate::maclook::page_line();
+            crate::unix::macos_page(on.then_some(pane), c.list, line);
+            if let Some(cmd) = crate::macmenu::toolbar(
+                on.then(|| self.header_buttons()),
+                pane + 13.0 * ctx.zoom_factor(),
+                &|c: &Cmd| c.hint(),
+            ) {
+                ctx.request_ui_pass(egui::ViewportId::ROOT);
+                self.run(cmd, None, ctx);
+            }
+            if self.search.set(crate::unix::native_toolbar::typed()) {
+                ctx.request_repaint();
+            }
+        }
+        // Its menu bar, at the top of the screen; there with the main window closed too.
+        #[cfg(target_os = "macos")]
+        if let Some(cmd) = crate::macmenu::bar(
+            ctx,
+            &chrome::bar_titles(),
+            &|i| self.menu_entries(i),
+            &|c: &Cmd| c.hint(),
+        ) {
+            ctx.request_ui_pass(egui::ViewportId::ROOT);
+            self.run(cmd, None, ctx);
+        }
         // Closing hides the window in the tray; downloads and queues go on. When the shell says it
         // has no icon (Windows, macOS: a tray that exists, and the shell says it has none) the
         // window goes to the taskbar or the Dock instead: still reachable, downloads still going.
@@ -11385,6 +11532,7 @@ impl App {
             return;
         };
         if !self.shown_ids().contains(&id) {
+            self.clear_search();
             self.view = View::All;
         }
         self.selection.set(id);
@@ -15050,6 +15198,15 @@ impl App {
                 }
                 self.dirty = true;
             }
+            Cmd::ToggleSidePaper => {
+                self.settings.side_paper = !self.settings.side_paper;
+                self.dirty = true;
+                ctx.request_repaint();
+            }
+            Cmd::RowLook(look) => {
+                self.settings.row_look = look;
+                self.dirty = true;
+            }
             // A phone: its own searchable language page (phonesettings.rs).
             Cmd::ChooseLanguage if phone::active(ctx) => {
                 phone::set_tab(ctx, phone::Tab::Settings);
@@ -15343,6 +15500,11 @@ impl App {
                 } else {
                     dialogs::raise(ctx, dialogs::dialog_viewport("statistics"));
                 }
+            }
+            #[cfg(target_os = "macos")]
+            Cmd::Find | Cmd::FindNext if crate::maclook::paged() => {
+                self.show_window(ctx);
+                crate::unix::native_toolbar::begin_search();
             }
             Cmd::Find => {
                 if self.find.is_none() {
@@ -16574,6 +16736,13 @@ impl App {
         tracing::info!("download complete: the snooze ended by hand");
     }
 
+    /// Take away what the Mac look's search field looks for, and hides from the list.
+    fn clear_search(&mut self) {
+        #[cfg(target_os = "macos")]
+        crate::unix::native_toolbar::clear_search();
+        self.search.set(String::new());
+    }
+
     /// A group's summary's Show in list: the main window shown, its downloads selected (in All
     /// Downloads when the view shown hides one), the first scrolled to.
     fn show_in_list(&mut self, ids: &[u64], ctx: &egui::Context) {
@@ -16586,6 +16755,7 @@ impl App {
         let Some(&first) = ids.first() else { return };
         let shown = self.shown_ids();
         if ids.iter().any(|id| !shown.contains(id)) {
+            self.clear_search();
             self.view = View::All;
         }
         self.selection.set_many(&ids);
@@ -16668,6 +16838,98 @@ impl App {
                 Cmd::StopQueue(0),
             ),
         ]
+    }
+
+    /// The same in the title bar, for the Mac look (macmenu.rs `toolbar`): the buttons for the
+    /// selection beside each other, what acts on the whole list in a menu after them, and the
+    /// queues in one menu.
+    #[cfg(target_os = "macos")]
+    fn header_buttons(&self) -> Vec<Vec<crate::macmenu::Tool<Cmd>>> {
+        use crate::macmenu::{Does, Tool};
+        let all = self.toolbar_buttons();
+        let button = |icon: Icon, does: fn(Cmd) -> Does<Cmd>| {
+            let (_, label, enabled, cmd) = *all.iter().find(|b| b.0 == icon)?;
+            Some(Tool {
+                icon: icon.need()?,
+                name: crate::maclook::tool_name(label),
+                enabled,
+                does: does(cmd),
+            })
+        };
+        let menu = |icon: Icon, name: String, does| {
+            Some(Tool {
+                icon: icon.need()?,
+                name,
+                enabled: true,
+                does,
+            })
+        };
+        // Without an arrow: macOS puts a button that shows one in a piece of glass of its own.
+        let torrent = Does::More(self.popup_entries(Popup::TorrentDrop).0);
+        let mut queues = self.queue_drop(true);
+        queues.push(MenuEntry::Sep);
+        queues.extend(self.queue_drop(false));
+        // As the Tasks menu names them.
+        let mut more = self.menu_entries(2);
+        more.retain(|e| {
+            matches!(
+                e,
+                MenuEntry::Item(
+                    _,
+                    Cmd::StopAll | Cmd::DeleteCompleted | Cmd::DeleteMissing,
+                    ..
+                )
+            )
+        });
+        let more = Tool {
+            icon: "mac-more",
+            // i18n: macOS: the toolbar's "..." button: a menu of what else can be done with the list
+            name: crate::i18n::tc("toolbar", "More actions").to_owned(),
+            enabled: true,
+            does: Does::More(more),
+        };
+        let search = Tool {
+            icon: "mac-search",
+            name: crate::i18n::t("Find").to_owned(),
+            enabled: true,
+            // i18n: macOS: in the empty search field of the main window's title bar
+            does: Does::Field(Cmd::Find, crate::i18n::mark("Find by file name")),
+        };
+        let preview = menu(
+            Icon::PreviewPane,
+            crate::maclook::tool_name("Preview"),
+            Does::Run(Cmd::TogglePreview),
+        );
+        [
+            vec![
+                button(Icon::AddUrl, Does::Run),
+                menu(
+                    Icon::AddTorrent,
+                    crate::maclook::tool_name("Add Torrent"),
+                    torrent,
+                ),
+            ],
+            vec![
+                button(Icon::Resume, Does::Run),
+                button(Icon::Stop, Does::Run),
+                button(Icon::Delete, Does::Run),
+                Some(more),
+            ],
+            vec![menu(
+                Icon::StartQueue,
+                crate::i18n::t("Queues").to_owned(),
+                Does::Menu(queues),
+            )],
+            vec![
+                button(Icon::Scheduler, Does::Run),
+                button(Icon::Options, Does::Run),
+            ],
+            vec![preview],
+            vec![Some(search)],
+        ]
+        .into_iter()
+        .map(|g| g.into_iter().flatten().collect())
+        .collect()
     }
 
     // ---- menus -----------------------------------------------------------------------------
@@ -16968,6 +17230,32 @@ impl App {
                 at + if cfg!(windows) { 4 } else { 3 },
                 self.draw_with_menu(),
             );
+            if crate::maclook::on() {
+                let look = |label, n| {
+                    let on = self.settings.row_look == n;
+                    MenuEntry::Radio(label, Cmd::RowLook(n), true, on)
+                };
+                let looks = vec![
+                    // i18n: View → Rows in the list: every other row on grey
+                    look("Alternating colours", 0),
+                    // i18n: View → Rows in the list: a faint line between the rows
+                    look("Faint lines", 1),
+                    // i18n: View → Rows in the list: nothing between the rows
+                    look("Plain", 2),
+                ];
+                // i18n: View menu: how the download list's rows are told apart (submenu)
+                menu.insert(at + 2, Sub("Rows in the list", true, looks));
+                if crate::maclook::dark() {
+                    let on = self.settings.side_paper;
+                    // i18n: View menu: a check item: the sidebar's glass shows the desktop's picture, whatever window is behind it
+                    let paper = I("Sidebar follows wallpaper", Cmd::ToggleSidePaper, true, on);
+                    menu.insert(at + 3, paper);
+                }
+                // Its two looks are light or dark by themselves, chosen just under this.
+                menu.retain(|e| {
+                    !matches!(e, I(_, Cmd::ToggleDarkMode | Cmd::ToggleAlwaysDark, ..))
+                });
+            }
             // Linux, a Wayland session that runs XWayland too: after Draw with (#624).
             #[cfg(target_os = "linux")]
             if crate::unix::window_system().both {
@@ -16986,6 +17274,10 @@ impl App {
         let mut files = false;
         let on = |id: &str| chosen == id;
         // i18n: View → Theme: MDM's own look, the default (IDM's layout, Windows 11's controls)
+        // This build's own look, light and dark.
+        items.push(Radio("Light", Cmd::Theme("mac"), true, on("mac")));
+        items.push(Radio("Dark", Cmd::Theme("mac-dark"), true, on("mac-dark")));
+        items.push(Sep);
         items.push(Radio("Classic", Cmd::Theme("classic"), true, on("classic")));
         // i18n: View → Theme: the system's own colours (its accent colour, its high contrast)
         items.push(Radio("Native", Cmd::Theme("native"), true, on("native")));
@@ -17040,11 +17332,15 @@ impl App {
     /// Ctrl 0 too). The size shown is the zoom drawn now, a test run's MDM_ZOOM too.
     fn interface_size_menu(&self) -> MenuEntry<Cmd> {
         let now = crate::scale::of_zoom(self.zoom);
-        let items = crate::scale::STEPS
-            .into_iter()
+        let items = crate::scale::steps()
+            .iter()
+            .copied()
             .map(|p| {
                 // As the interface language writes a percentage: 125%, 125 %, %125.
-                let label = crate::chrome::label(&crate::i18n::percent(f64::from(p) / 100.0, 0));
+                let label = crate::chrome::label(&crate::i18n::percent(
+                    f64::from(p) / f64::from(crate::scale::usual()),
+                    0,
+                ));
                 MenuEntry::Radio(label, Cmd::InterfaceSize(p), true, p == now)
             })
             .collect();
@@ -17921,8 +18217,87 @@ impl App {
 
     // ---- painting --------------------------------------------------------------------------
 
+    /// What the list shows, as the Categories pane names it.
+    #[cfg(target_os = "macos")]
+    fn view_name(&self) -> String {
+        let name = match self.view {
+            View::Cat(c) | View::Unfinished(Some(c)) | View::Finished(Some(c)) => {
+                return crate::i18n::t(&c.label()).to_owned();
+            }
+            View::Queue(q) => {
+                let name = self.queues.get(q).map_or("Queues", |q| &q.name);
+                return crate::i18n::t(name).to_owned();
+            }
+            View::Unfinished(None) | View::Active | View::Failed => "Unfinished",
+            View::Finished(None) => "Finished",
+            View::All => "All Downloads",
+        };
+        crate::i18n::t(name).to_owned()
+    }
+
+    /// The Mac look's sidebar, flat as Finder's: every download, the unfinished and the finished
+    /// ones, then the categories and the queues, each under a heading that opens and shuts them.
+    fn flat_rows(&self) -> Vec<(TreeRow<'static>, Option<View>, Branch)> {
+        type Row = (TreeRow<'static>, Option<View>, Branch);
+        let leaf = |level, label: std::borrow::Cow<'static, str>, icon, view: View| -> Row {
+            let row = TreeRow {
+                level,
+                label,
+                expander: None,
+                selected: view == self.view,
+                icon,
+                badge: None,
+                count: None,
+            };
+            (row, Some(view), Branch::Leaf)
+        };
+        let heading = |label: &'static str, open, branch| -> Row {
+            let row = TreeRow {
+                level: 0,
+                label: label.into(),
+                expander: Some(open),
+                selected: false,
+                icon: IconKey::Silk("folder"),
+                badge: None,
+                count: None,
+            };
+            (row, None, branch)
+        };
+        let mut rows = Vec::new();
+        for (label, need, view) in [
+            ("All Downloads", "cat-all", View::All),
+            ("Unfinished", "cat-unfinished", View::Unfinished(None)),
+            ("Finished", "cat-finished", View::Finished(None)),
+        ] {
+            let mut row = leaf(0, label.into(), IconKey::Themed(need, "folder"), view);
+            let n = self.items.iter().filter(|i| self.in_view(view, i)).count();
+            row.0.count = (n > 0).then_some(n);
+            rows.push(row);
+        }
+        rows.push(heading("Categories", self.all_open, Branch::All));
+        if self.all_open {
+            rows.extend(
+                Category::named()
+                    .into_iter()
+                    .map(|c| leaf(1, c.label(), c.icon(), View::Cat(c))),
+            );
+        }
+        rows.push(heading("Queues", self.queues_open, Branch::Queues));
+        if self.queues_open {
+            let marks = self.queue_marks();
+            rows.extend(self.queues.iter().enumerate().map(|(q, queue)| {
+                let icon = IconKey::Queue(marks[q]);
+                leaf(1, queue.name.clone().into(), icon, View::Queue(q))
+            }));
+        }
+        rows
+    }
+
     /// The Categories tree: each row, the view it selects (None: just toggles) and its branch.
     fn tree_rows(&self) -> Vec<(TreeRow<'static>, Option<View>, Branch)> {
+        if crate::maclook::on() {
+            return self.flat_rows();
+        }
         let cur = self.view;
         let row = |level, label: &'static str, expander, icon, badge, view: Option<View>| TreeRow {
             level,
@@ -18051,8 +18426,8 @@ impl App {
     ) -> f32 {
         use crate::preview::{self, Shows, Summary};
         let ctx = ui.ctx().clone();
-        let top = o.y + chrome::MENU_H + chrome::pane_top();
-        let bottom = o.y + h - STRIP_H - 5.0;
+        let top = o.y + chrome::menu_h() + chrome::pane_top();
+        let bottom = o.y + h - self.strip_h() - 5.0;
         let right = o.x + w - 7.0;
         // As wide as it was left, the list keeping room of its own (a narrow window: the pane
         // gives way first, never more than 60 % of the room).
@@ -18550,7 +18925,8 @@ impl App {
         } else if self.popup.is_none() && !typing {
             let mut open = None;
             if cfg!(target_os = "macos") {
-                if ctrl_f2 {
+                // (macOS's own menu bar answers it itself.)
+                if ctrl_f2 && chrome::bar_in_window() {
                     open = Some(0);
                 }
             } else {
@@ -18628,7 +19004,9 @@ impl App {
         }
 
         // Menu bar and its popups: which menu is open is chrome::menubar_next's to say.
-        if let Some(event) = chrome::menu_bar(ui, o, w, self.open_menu) {
+        if chrome::bar_in_window()
+            && let Some(event) = chrome::menu_bar(ui, o, w, self.open_menu)
+        {
             if event == chrome::MenuBarEvent::Keys {
                 self.give_keys(Pane::Bar);
             }
@@ -18642,7 +19020,7 @@ impl App {
             let x = chrome::menus(ui.painter())[i].1;
             let entries = self.menu_entries(i);
             // Under the item's leading edge (the menu's top-right in RTL).
-            let at = pos2(winui::mx(o.x + x), o.y + chrome::MENU_H - 1.0);
+            let at = pos2(winui::mx(o.x + x), o.y + chrome::menu_h() - 1.0);
             let event = match chrome::popup_with(
                 &ctx,
                 MenuKind::Bar,
@@ -18717,7 +19095,13 @@ impl App {
                 } else {
                     None
                 };
-                let pane = tab_to(from, self.show_categories, self.settings.preview_pane, back);
+                let to =
+                    |from| tab_to(from, self.show_categories, self.settings.preview_pane, back);
+                let mut pane = to(from);
+                // In the title bar the toolbar's keys are macOS's.
+                if pane == Pane::Toolbar && !chrome::bar_in_window() {
+                    pane = to(Some(pane));
+                }
                 self.give_keys(pane);
                 crate::chrome::show_cues(&ctx);
             }
@@ -18733,7 +19117,12 @@ impl App {
         if winui::rtl() {
             toggle.0 = Icon::PreviewPaneLeft;
         }
-        match chrome::toolbar(ui, o, w, &tb, Some(toggle), tb_keys) {
+        let pressed = if chrome::bar_in_window() {
+            chrome::toolbar(ui, o, w, &tb, Some(toggle), tb_keys)
+        } else {
+            None
+        };
+        match pressed {
             Some(ToolbarEvent::Click(k)) if k == buttons.len() => {
                 chosen = Some((Cmd::TogglePreview, None));
             }
@@ -18757,6 +19146,12 @@ impl App {
             d.over = None;
         }
         let list_left = if self.show_categories {
+            // The Mac look's sidebar has each category once: a view kept from another look.
+            if let View::Unfinished(Some(c)) | View::Finished(Some(c)) = self.view
+                && crate::maclook::on()
+            {
+                self.view = View::Cat(c);
+            }
             let rows = self.tree_rows();
             let tree: Vec<TreeRow<'_>> = rows.iter().map(|(r, ..)| r.clone()).collect();
             // The splitter: the 4 px gap between the pane and the list, dragged sideways.
@@ -18764,8 +19159,8 @@ impl App {
             let cat_w = (self.settings.categories_width as f32).clamp(100.0, max_w);
             let right = o.x + 6.0 + cat_w;
             let split = winui::rect(egui::Rect::from_min_max(
-                pos2(right, o.y + chrome::MENU_H + chrome::pane_top()),
-                pos2(right + 4.0, o.y + h - STRIP_H - 5.0),
+                pos2(right, o.y + chrome::menu_h() + chrome::pane_top()),
+                pos2(right + 4.0, o.y + h - self.strip_h() - 5.0),
             ));
             let sr = ui.interact(
                 split,
@@ -18840,11 +19235,12 @@ impl App {
                 over: None,
             };
             let dragged = self.row_drag.is_some();
+            let foot = o.y + h - self.pane_foot();
             let ev = chrome::categories(
                 ui,
                 &mut self.icons,
                 o,
-                o.y + h - STRIP_H,
+                foot,
                 right,
                 &tree,
                 self.tree_keys && free,
@@ -18874,7 +19270,9 @@ impl App {
                     TreeEvent::Context(k, at) => {
                         // Leaves and nodes with a view; "Queues" (a branch without one) has
                         // the queue menu, all greyed.
-                        let node = rows[k].1;
+                        // The Mac look's "Categories" heading: theirs, to add one.
+                        let heading = crate::maclook::on() && rows[k].2 == Branch::All;
+                        let node = rows[k].1.or(heading.then_some(View::All));
                         if node.is_some() || rows[k].2 == Branch::Queues {
                             self.open_popup_asked(Popup::Node(node), at, &ctx);
                         }
@@ -18882,9 +19280,25 @@ impl App {
                 }
             }
             6.0 + cat_w + 4.0
+        } else if crate::maclook::paged() {
+            0.0
         } else {
             6.0
         };
+        if self.pane_end != list_left {
+            self.pane_end = list_left;
+            ctx.request_repaint();
+        }
+        #[cfg(target_os = "macos")]
+        if crate::maclook::paged() && ui.input(|i| i.pointer.any_pressed()) {
+            crate::unix::native_toolbar::leave_search();
+        }
+        // The page's white, where it isn't the window's own (unix.rs `macos_page`).
+        if crate::maclook::paged() && !crate::maclook::glass() {
+            let page = egui::Rect::from_min_max(pos2(o.x + list_left, o.y), pos2(o.x + w, o.y + h));
+            let white = crate::theme::colors().list;
+            ui.painter().rect_filled(winui::rect(page), 0.0, white);
+        }
 
         // Download list: its downloads' places in order; rows made only for those drawn (#2726).
         let order = self.list_order();
@@ -18895,12 +19309,20 @@ impl App {
         // its splitter leaves it, the list keeping room of its own.
         let list_right = if self.settings.preview_pane {
             self.preview_pane(ui, o, w, h, list_left, free)
+        } else if crate::maclook::paged() {
+            w
         } else {
             w - 7.0
         };
+        // The Mac look's page goes down to the window's end, where no strip is under it.
+        let under = if crate::maclook::paged() && self.strip_in_pane() {
+            0.0
+        } else {
+            self.strip_h() + 4.0
+        };
         let outer = egui::Rect::from_min_max(
-            pos2(o.x + list_left, o.y + chrome::MENU_H + chrome::pane_top()),
-            pos2(o.x + list_right, o.y + h - STRIP_H - 4.0),
+            pos2(o.x + list_left, o.y + chrome::menu_h() + chrome::pane_top()),
+            pos2(o.x + list_right, o.y + h - under),
         );
         self.list.menu_open = self.popup.is_some() || self.open_menu.is_some();
         // Another node shows from its top (its rows aren't the last one's).
@@ -18928,6 +19350,7 @@ impl App {
             queued: self.queued_ids(),
             running: self.running(),
         };
+        list_state.row_look = self.settings.row_look;
         let r = list::show(
             ui,
             outer,
@@ -19022,7 +19445,11 @@ impl App {
         if dragging {
             ui.painter().rect_stroke(
                 winui::rect(outer),
-                0.0,
+                if crate::maclook::on() {
+                    crate::maclook::CARD
+                } else {
+                    0.0
+                },
                 egui::Stroke::new(2.0, winui::accent()),
                 egui::StrokeKind::Inside,
             );
@@ -19031,6 +19458,15 @@ impl App {
             && let Some(cmd) = self.empty_state(ui, r.body.unwrap_or(outer))
         {
             chosen = Some((cmd, None));
+        }
+        #[cfg(target_os = "macos")]
+        if self.strip_in_pane() {
+            let (left, right) = (
+                o.x + STRIP_IN - 6.0,
+                o.x + STRIP_IN + self.pane_room() + 1.0,
+            );
+            let more = self.pane_foot() - crate::macprofile::FOOT;
+            self.profile.foot(ui, left, right, o.y + h, more);
         }
         self.status_strip(ui, o, w, h, ids.len());
         if let Some((i, pos)) = r.context {
@@ -22171,6 +22607,8 @@ impl App {
                 Outcome::Done(pw) => self.extracts.answer(pw),
             }
         }
+        #[cfg(target_os = "macos")]
+        self.profile.show(ctx);
         if let Some(d) = &mut self.category_dlg {
             match d.show(ctx, &crate::categories::names()) {
                 Outcome::Open => {}
@@ -24121,7 +24559,7 @@ impl App {
         let fill = if Self::csd_drawn(&ctx) {
             egui::Color32::TRANSPARENT
         } else {
-            chrome::WINDOW_BG()
+            crate::maclook::window_fill(chrome::WINDOW_BG())
         };
         egui::CentralPanel::no_frame()
             .frame(egui::Frame::new().fill(fill))
@@ -30927,6 +31365,30 @@ mod start_disk_tests {
         }
     }
 
+    /// MDM started again while its window is minimized in the notification area: on macOS the
+    /// window leaves the Dock before it is ordered to the front.
+    #[test]
+    fn a_second_start_brings_a_minimized_window_back() {
+        use egui::ViewportCommand::{Minimized, Visible};
+        assert_eq!(super::shown_again(true), [Minimized(false), Visible(true)]);
+        assert_eq!(super::shown_again(false), [Visible(true), Minimized(false)]);
+        let mut app = app_with(vec![]);
+        app.hidden = true;
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.handle_command(mdm_ipc::Command::default(), ui.ctx());
+        });
+        out.textures_delta.clear();
+        assert!(!app.hidden);
+        let sent: Vec<_> = out.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .filter(|c| matches!(c, Minimized(_) | Visible(_)))
+            .cloned()
+            .collect();
+        assert_eq!(sent, super::shown_again(cfg!(target_os = "macos")));
+    }
+
     /// A download added again whose finished file was looked at first opens its window when the
     /// look answers, even with the main window out of sight: a pass of its UI is asked for then,
     /// not only at the command.
@@ -30959,30 +31421,6 @@ mod start_disk_tests {
         assert!(app.gone_looks.is_empty());
         assert!(app.duplicate.is_some(), "the duplicate question");
         assert!(ctx.take_ui_pass_request(egui::ViewportId::ROOT));
-    }
-
-    /// MDM started again while its window is minimized in the notification area: on macOS the
-    /// window leaves the Dock before it is ordered to the front.
-    #[test]
-    fn a_second_start_brings_a_minimized_window_back() {
-        use egui::ViewportCommand::{Minimized, Visible};
-        assert_eq!(super::shown_again(true), [Minimized(false), Visible(true)]);
-        assert_eq!(super::shown_again(false), [Visible(true), Minimized(false)]);
-        let mut app = app_with(vec![]);
-        app.hidden = true;
-        let ctx = egui::Context::default();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            app.handle_command(mdm_ipc::Command::default(), ui.ctx());
-        });
-        out.textures_delta.clear();
-        assert!(!app.hidden);
-        let sent: Vec<_> = out.viewport_output[&egui::ViewportId::ROOT]
-            .commands
-            .iter()
-            .filter(|c| matches!(c, Minimized(_) | Visible(_)))
-            .cloned()
-            .collect();
-        assert_eq!(sent, super::shown_again(cfg!(target_os = "macos")));
     }
 
     #[test]
@@ -37058,6 +37496,121 @@ mod missing_file_menu_tests {
         press(&mut app);
         assert_eq!(app.notice.take(), None);
         assert_eq!(app.move_rename_for, Some(1), "Move/Rename opens");
+    }
+}
+
+/// The Mac look's main window: its flat sidebar and the buttons in its title bar.
+#[cfg(all(test, target_os = "macos"))]
+mod mac_window_tests {
+    use super::*;
+
+    fn app(statuses: &[Status]) -> TestApp {
+        let items = statuses.iter().enumerate().map(|(k, status)| {
+            let url = format!("http://127.0.0.1:9/{k}.mp4").parse().unwrap();
+            let dest = PathBuf::from(format!("/nowhere/{k}.mp4"));
+            let mut i = Item::new(k as u64 + 1, url, dest, Category::Video);
+            i.status = *status;
+            i
+        });
+        let loaded = store::Loaded {
+            next_id: 100,
+            items: items.collect(),
+            columns: None,
+            settings: Settings::default(),
+            queues: vec![
+                Queue::new("Main download queue", false),
+                Queue::new("Synchronization queue", true),
+            ],
+        };
+        crate::theme::set_here(Some("mac"));
+        TestApp::new(TestRuntime::idle(), loaded, crate::Start::Shown)
+    }
+
+    /// Each category once, each queue once, under headings that choose nothing and shut their
+    /// own group; what every list holds beside the first three.
+    #[test]
+    fn the_sidebar_is_flat_under_two_headings() {
+        let mut app = app(&[Status::Complete, Status::Stopped, Status::Complete]);
+        (app.all_open, app.queues_open) = (true, true);
+        app.view = View::Finished(None);
+        let rows = app.tree_rows();
+        let views: Vec<_> = rows.iter().map(|r| r.1).collect();
+        let mut want = vec![
+            Some(View::All),
+            Some(View::Unfinished(None)),
+            Some(View::Finished(None)),
+            None,
+        ];
+        want.extend(Category::named().into_iter().map(|c| Some(View::Cat(c))));
+        want.extend([None, Some(View::Queue(0)), Some(View::Queue(1))]);
+        assert_eq!(views, want);
+        let counts: Vec<_> = rows.iter().filter_map(|r| r.0.count).collect();
+        assert_eq!(counts, [3, 1, 2]);
+        let chosen: Vec<_> = rows.iter().filter(|r| r.0.selected).map(|r| r.1).collect();
+        assert_eq!(chosen, [Some(View::Finished(None))]);
+        // A heading is what opens and shuts, and nothing else does.
+        for (row, view, branch) in &rows {
+            assert_eq!(row.expander.is_some(), view.is_none(), "{}", row.label);
+            assert_eq!(*branch != Branch::Leaf, view.is_none(), "{}", row.label);
+        }
+        app.toggle(Branch::Queues);
+        assert_eq!(app.tree_rows().len(), rows.len() - 2);
+        app.toggle(Branch::All);
+        assert_eq!(app.tree_rows().len(), 5);
+        crate::theme::set_here(None);
+    }
+
+    /// View has the three ways to tell the list's rows apart, the one in use ticked.
+    #[test]
+    fn the_view_menu_chooses_how_the_rows_look() {
+        let mut app = app(&[Status::Complete]);
+        let ticked = |app: &App| {
+            let looks = app.menu_entries(3).into_iter().find_map(|e| match e {
+                MenuEntry::Sub("Rows in the list", true, looks) => Some(looks),
+                _ => None,
+            });
+            let looks = looks.expect("a submenu of View").into_iter();
+            let on = looks.map(|e| matches!(e, MenuEntry::Radio(_, Cmd::RowLook(_), true, true)));
+            on.collect::<Vec<_>>()
+        };
+        assert_eq!(ticked(&app), [true, false, false]);
+        app.run(Cmd::RowLook(1), None, &egui::Context::default());
+        assert_eq!(ticked(&app), [false, true, false]);
+        assert_eq!(app.settings.row_look, 1);
+        crate::theme::set_here(None);
+    }
+
+    /// Everything the toolbar did is in the title bar: on a button, or in the menu of one.
+    #[test]
+    fn the_title_bar_has_every_command_of_the_toolbar() {
+        use crate::macmenu::Does;
+        let mut app = app(&[Status::Complete, Status::Stopped]);
+        app.selection.set_many(&[2]);
+        let groups = app.header_buttons();
+        let mut there = Vec::new();
+        for tool in groups.iter().flatten() {
+            assert!(!tool.name.is_empty(), "{}", tool.icon);
+            match &tool.does {
+                Does::Run(c) | Does::Field(c, _) => there.push((c.clone(), tool.enabled)),
+                Does::Menu(entries) | Does::More(entries) => {
+                    there.extend(entries.iter().filter_map(|e| match e {
+                        MenuEntry::Item(_, c, on, _) => Some((c.clone(), *on)),
+                        _ => None,
+                    }));
+                }
+            }
+        }
+        for (_, label, on, cmd) in app.toolbar_buttons() {
+            assert!(there.contains(&(cmd, on)), "{label}");
+        }
+        assert!(there.contains(&(Cmd::TogglePreview, true)));
+        assert!(there.contains(&(Cmd::Find, true)));
+        // What is typed in the search field narrows the list.
+        assert_eq!(app.shown_ids().len(), 2);
+        app.items[1].file_name = "Phim hài.mp4".into();
+        app.search.set("hai phim".into());
+        assert_eq!(app.shown_ids(), [app.items[1].id]);
+        crate::theme::set_here(None);
     }
 }
 

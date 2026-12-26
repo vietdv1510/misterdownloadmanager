@@ -12,6 +12,9 @@ use url::Url;
 use crate::model::{self, Category};
 use crate::winui::{self, ButtonKind, r};
 
+#[path = "macdialogs.rs"]
+pub(crate) mod mac;
+
 pub enum Outcome<T> {
     Open,
     Done(T),
@@ -1903,7 +1906,7 @@ pub fn keep_above_main(ctx: &egui::Context) {
     if owned.0.is_empty() {
         return;
     }
-    let key = crate::unix::macos_key_window();
+    let key = crate::unix::macos_key_window_address();
     // Released too: a press may be held for longer than the order takes to settle.
     let press = ctx
         .input_for(ViewportId::ROOT, |i| {
@@ -2274,9 +2277,10 @@ pub fn resolve_path(s: &str) -> PathBuf {
 }
 
 /// IDM's dialog size text, e.g. `60.00  MB` (two spaces, as measured). A phone's screens,
-/// which share it, write it as everywhere else on the phone: one space (`60.00 MB`).
+/// which share it, write it as everywhere else on the phone: one space (`60.00 MB`); so does
+/// the Mac look.
 pub fn dialog_size(b: u64) -> String {
-    if cfg!(target_os = "android") {
+    if cfg!(target_os = "android") || crate::maclook::on() {
         return model::size(b);
     }
     model::size(b).replacen(' ', "  ", 1)
@@ -2513,12 +2517,19 @@ impl AddUrl {
                 } else {
                     winui::TEXT_DISABLED()
                 };
+                let login = crate::i18n::t("Login");
+                let login_x = if crate::maclook::on() {
+                    // Ending beside its box, however long the word is.
+                    at.login.left() - 7.0 - winui::text_width(&p, login)
+                } else {
+                    at.login_label.x
+                };
                 winui::text(
                     &p,
-                    o.x + at.login_label.x,
+                    o.x + login_x,
                     o.y + at.login_label.y,
                     // i18n: noun: the user name and password section
-                    crate::i18n::t("Login"),
+                    login,
                     label,
                 );
                 winui::edit(
@@ -2528,11 +2539,17 @@ impl AddUrl {
                     self.auth,
                     false,
                 );
+                let password = crate::i18n::t("Password");
+                let password_x = if crate::maclook::on() {
+                    at.password.left() - 7.0 - winui::text_width(&p, password)
+                } else {
+                    at.password_label.x
+                };
                 winui::text(
                     &p,
-                    o.x + at.password_label.x,
+                    o.x + password_x,
                     o.y + at.password_label.y,
-                    crate::i18n::t("Password"),
+                    password,
                     label,
                 );
                 winui::edit(
@@ -2959,6 +2976,24 @@ struct AddUrlLayout {
 impl AddUrlLayout {
     fn for_window() -> Self {
         let o = Pos2::ZERO;
+        if crate::maclook::on() {
+            // The answers in a row at the window's end, OK last, as macOS has them.
+            return AddUrlLayout {
+                client: [560.0, 133.0],
+                address_label: egui::pos2(12.0, 25.0),
+                address: r(o, 68.0, 11.0, 480.0, 21.0),
+                group: Some(r(o, 11.0, 45.0, 537.0, 40.0)),
+                check: vec2(20.0, 39.0),
+                login_label: egui::pos2(84.0, 69.0),
+                login: r(o, 104.0, 55.0, 160.0, 23.0),
+                password_label: egui::pos2(289.0, 69.0),
+                password: r(o, 379.0, 55.0, 160.0, 23.0),
+                page_files: vec2(12.0, 103.0),
+                ok: r(o, 470.0, 99.0, 78.0, 21.0),
+                cancel: r(o, 383.0, 99.0, 78.0, 21.0),
+                error: (140.0, 49.0, 548.0),
+            };
+        }
         AddUrlLayout {
             client: [560.0, 115.0],
             address_label: egui::pos2(12.0, 25.0),
@@ -4319,9 +4354,11 @@ impl FileInfo {
                     );
                     let folder_rc = lay.folder.translate(v);
                     // Greyed as IDM shows it, and still selected and copied (D2527).
-                    let folder_resp =
-                        winui::readonly_greyed(ui, folder_rc, &folder, "remembered-folder");
-                    winui::name(&folder_resp, crate::i18n::t("Category folder"));
+                    if lay.group.is_some() {
+                        let folder_resp =
+                            winui::readonly_greyed(ui, folder_rc, &folder, "remembered-folder");
+                        winui::name(&folder_resp, crate::i18n::t("Category folder"));
+                    }
 
                     // i18n: noun: label before a free-text box describing the file
                     lay.description_label
@@ -4407,6 +4444,16 @@ impl FileInfo {
                     // ends in English (a phone's: the screen's width in thirds).
                     let [later_rc, start_rc, cancel_rc] = match lay.buttons {
                         Some(b) => b.map(|b| b.translate(v)),
+                        None if crate::maclook::on() => {
+                            let at = crate::maclook::button_ends(
+                                &p,
+                                &["Download Later"],
+                                &["Cancel", "Start Download"],
+                                18.0,
+                                552.0 + wide,
+                            );
+                            [at[0], at[2], at[1]].map(|(x, w)| r(o, x, lay.buttons_y, w, 21.0))
+                        }
                         None => {
                             let [later_at, start_at, cancel_at] = winui::button_row(
                                 &p,
@@ -4422,7 +4469,7 @@ impl FileInfo {
                                 unreachable!("three buttons")
                             };
                             [later_at, start_at, cancel_at]
-                                .map(|(x, w)| r(o, x, 206.0 + NAME_ROW + dy + h, w, 21.0))
+                                .map(|(x, w)| r(o, x, lay.buttons_y, w, 21.0))
                         }
                     };
                     let later =
@@ -4514,11 +4561,14 @@ impl FileInfo {
                         Some(Ok(())) => ButtonKind::Normal,
                         _ => ButtonKind::Disabled,
                     };
-                    let preview = winui::button(
-                        ui, preview_rc,
-                        // i18n: verb: Download File Info's button; for a ZIP, it lists the files inside it to pick those to download (#1775)
-                        "Preview", kind, false, None,
-                    );
+                    // (The Mac look: not there at all for the other types.)
+                    let preview = (zip_state.is_some() || !crate::maclook::on()).then(|| {
+                        winui::button(
+                            ui, preview_rc,
+                            // i18n: verb: Download File Info's button; for a ZIP, it lists the files inside it to pick those to download (#1775)
+                            "Preview", kind, false, None,
+                        )
+                    });
                     let tip = match &zip_state {
                         Some(Ok(())) => crate::i18n::t(
                             // i18n: tooltip of Download File Info's Preview button for a ZIP (#1775): it lists the files inside, to download only some of them
@@ -4529,7 +4579,9 @@ impl FileInfo {
                         // i18n: tooltip of the greyed Preview button in Download File Info
                         None => crate::i18n::t("Preview isn't available yet").to_owned(),
                     };
-                    if preview.on_hover_text(tip).clicked() && kind == ButtonKind::Normal {
+                    if preview.is_some_and(|b| b.on_hover_text(tip).clicked())
+                        && kind == ButtonKind::Normal
+                    {
                         open_zip = true;
                     }
                     // Send to (#2141): to a paired phone or computer instead of this one, under
@@ -5141,6 +5193,8 @@ struct FileInfoLayout {
     right: f32,
     /// Download Later, Start Download, Cancel (none: the desktop's row, fitted to the labels).
     buttons: Option<[egui::Rect; 3]>,
+    /// The desktop's row of buttons: its top.
+    buttons_y: f32,
     icon: egui::Vec2,
     /// The size's baseline: its centre (the desktop's right column) or its start.
     size: egui::Pos2,
@@ -5171,9 +5225,14 @@ impl FileInfoLayout {
         let category = r(o, 96.0, 36.0, 174.0, 21.0);
         let save = r(o, 96.0, 63.0, 335.0 + g, 21.0);
         let name = r(o, 96.0, 63.0 + n, 366.0 + g, 21.0);
-        let description = r(o, 96.0, 148.0 + n, 366.0 + g, 23.0);
+        // The Mac look: "Remember this path" without the box under it that says Save to's folder
+        // again, and the buttons a little further from the window's end.
+        let mac = crate::maclook::on();
+        let fold = if mac { 32.0 } else { 0.0 };
+        let foot = if mac { 9.0 } else { 0.0 };
+        let description = r(o, 96.0, 148.0 + n - fold, 366.0 + g, 23.0);
         FileInfoLayout {
-            client: [570.0 + wide, 234.0 + n + dy],
+            client: [570.0 + wide, 234.0 + n + dy - fold + foot],
             url_label: label(88.0, url),
             url,
             category_label: label(88.0, category),
@@ -5184,21 +5243,26 @@ impl FileInfoLayout {
             browse: r(o, 439.0 + g, 64.0, 22.0, 21.0),
             name_label: label(88.0, name),
             name,
-            group: Some(r(o, 96.0, 97.0 + n, 366.0 + g, 45.0)),
-            remember: vec2(104.0, 90.0 + n),
+            group: (!mac).then(|| r(o, 96.0, 97.0 + n, 366.0 + g, 45.0)),
+            remember: if mac {
+                vec2(97.0, 93.0 + n)
+            } else {
+                vec2(104.0, 90.0 + n)
+            },
             folder: r(o, 104.0, 112.0 + n, 348.0 + g, 23.0),
             description_label: label(88.0, description),
             description,
-            through: vec2(96.0, 186.0 + n + h),
+            through: vec2(96.0, 186.0 + n - fold + h),
             // Beside a line of text (whereis::line), on its baseline.
             server_label: LabelAt {
                 x: 88.0,
-                y: 193.0 + n + dy + h,
+                y: 193.0 + n - fold + dy + h,
                 right: true,
             },
-            server: egui::pos2(96.0, 193.0 + n + dy + h),
+            server: egui::pos2(96.0, 193.0 + n - fold + dy + h),
             right: 462.0 + g,
             buttons: None,
+            buttons_y: 206.0 + n - fold + dy + h + if mac { 3.0 } else { 0.0 },
             icon: vec2(500.0 + cx, 45.0),
             size: egui::pos2(515.0 + cx, 103.0),
             size_centred: true,
@@ -5778,7 +5842,14 @@ impl Complete {
         } else {
             455.0
         };
-        let client = if phone { [wide, 330.0] } else { [455.0, 215.0] };
+        let mac = crate::maclook::on();
+        let client = if phone {
+            [wide, 330.0]
+        } else if mac {
+            [455.0, 188.0]
+        } else {
+            [455.0, 215.0]
+        };
         notice(
             ctx,
             &id,
@@ -5790,6 +5861,9 @@ impl Complete {
             true,
             |ui, o| {
                 let p = ui.painter().clone();
+                if mac && !phone {
+                    return self.mac_body(ui, o);
+                }
                 // The system's open folder (IDM shows one here): the shared file icons'.
                 crate::fileicons::paint_at(
                     ui,
@@ -5979,48 +6053,128 @@ impl Complete {
                     );
                 }
 
-                // Enter: Open, the default button (as in the other dialogs).
-                // The keys of a drag out of the grip are the drag's (Escape cancels it), not
-                // this window's (#561: the drag runs beside the window, which sees them too).
-                #[cfg(windows)]
-                let dragging = crate::win32::dragging_out();
-                #[cfg(not(windows))]
-                let dragging = false; // the grip is Windows-only
-                // A file that can't open says why (the box stays for Open folder). Looked for and
-                // handed over off the window's thread (#743): the box closes once it opened.
-                let opened = self.opening.as_ref().and_then(|a| a.answer(&self.path));
-                if opened.is_some() {
-                    self.opening = None;
-                }
-                if (open.clicked() || (!dragging && winui::enter_pressed(ui)))
-                    && self.opening.is_none()
-                {
-                    let opening = crate::launch::Asked::default();
-                    let moved_away = self.moved_away;
-                    let _ = opening.get(
-                        &self.path,
-                        std::time::Duration::MAX,
-                        std::time::Duration::ZERO,
-                        Some(ui.ctx()),
-                        move |p| open_download_now(p, moved_away),
-                    );
-                    self.opening = Some(opening);
-                }
-                if opened == Some(true) || self.snooze.is_some() {
-                    Outcome::Done(())
-                } else if with.clicked() {
-                    open_download_with(&self.path, self.moved_away);
-                    Outcome::Done(())
-                } else if folder.clicked() {
-                    show_download_in_folder(&self.path, self.moved_away);
-                    Outcome::Done(())
-                } else if close.clicked() || (!dragging && winui::escape_pressed(ui)) {
-                    Outcome::Done(())
-                } else {
-                    Outcome::Open
-                }
+                self.answer(ui, [open, with, folder, close])
             },
         )
+    }
+
+    /// What its buttons (Open, Open with..., Open folder, Close) and the keys do.
+    fn answer(&mut self, ui: &Ui, buttons: [egui::Response; 4]) -> Outcome<()> {
+        let [open, with, folder, close] = buttons;
+        // Enter: Open, the default button (as in the other dialogs).
+        // The keys of a drag out of the grip are the drag's (Escape cancels it), not
+        // this window's (#561: the drag runs beside the window, which sees them too).
+        #[cfg(windows)]
+        let dragging = crate::win32::dragging_out();
+        #[cfg(not(windows))]
+        let dragging = false; // the grip is Windows-only
+        // A file that can't open says why (the box stays for Open folder). Looked for and
+        // handed over off the window's thread (#743): the box closes once it opened.
+        let opened = self.opening.as_ref().and_then(|a| a.answer(&self.path));
+        if opened.is_some() {
+            self.opening = None;
+        }
+        if (open.clicked() || (!dragging && winui::enter_pressed(ui))) && self.opening.is_none() {
+            let opening = crate::launch::Asked::default();
+            let moved_away = self.moved_away;
+            let _ = opening.get(
+                &self.path,
+                std::time::Duration::MAX,
+                std::time::Duration::ZERO,
+                Some(ui.ctx()),
+                move |p| open_download_now(p, moved_away),
+            );
+            self.opening = Some(opening);
+        }
+        if opened == Some(true) || self.snooze.is_some() {
+            Outcome::Done(())
+        } else if with.clicked() {
+            open_download_with(&self.path, self.moved_away);
+            Outcome::Done(())
+        } else if folder.clicked() {
+            show_download_in_folder(&self.path, self.moved_away);
+            Outcome::Done(())
+        } else if close.clicked() || (!dragging && winui::escape_pressed(ui)) {
+            Outcome::Done(())
+        } else {
+            Outcome::Open
+        }
+    }
+
+    /// The Mac look's: the file by its own icon and name, where it is, and the answers in a row
+    /// with Open last. Its address is in the download's Properties.
+    fn mac_body(&mut self, ui: &mut Ui, o: Pos2) -> Outcome<()> {
+        const LEFT: f32 = 14.0;
+        const RIGHT: f32 = 441.0;
+        const TEXT: f32 = 58.0;
+        let p = ui.painter().clone();
+        let part = |s: Option<&std::ffi::OsStr>| {
+            s.map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let key =
+            crate::chrome::IconKey::ExtLarge(part(self.path.extension()).to_ascii_lowercase());
+        crate::chrome::ShellIcons::paint_rect(ui, &p, &key, r(o, LEFT, 14.0, 34.0, 34.0));
+        let name = part(self.path.file_name());
+        let font = winui::tahoma_bold();
+        let shown = winui::ellipsize_middle(&p, &font, &name, RIGHT - TEXT);
+        let at = winui::text_font(&p, font, o.x + TEXT, o.y + 23.0, &shown, winui::TEXT());
+        if shown != name {
+            winui::full_on_hover(ui, at, ("complete-name", self.id), &name);
+        }
+        let size = crate::i18n::fmt(
+            crate::i18n::t("Downloaded {size} ({bytes} Bytes)"),
+            &[
+                ("size", &dialog_size(self.size)),
+                ("bytes", &crate::i18n::integer(self.size)),
+            ],
+        );
+        winui::text(&p, o.x + TEXT, o.y + 39.0, &size, winui::MUTED());
+        let line = |ui: &mut Ui, y: f32, s: &str, ink, id: &str| {
+            let id = (id.to_owned(), self.id);
+            winui::select_fit(ui, o.x + TEXT, o.y + y, s, ink, o.x + RIGHT, false, id);
+        };
+        if let Some(taken) = taken_line(self.active_ms, self.average) {
+            line(ui, 54.0, &taken, winui::MUTED(), "complete-taken");
+        }
+        if let Some(warning) = &self.warning {
+            let ink = crate::icons::Mark::Warn.ink();
+            line(ui, 69.0, warning, ink, "complete-warning");
+        } else if !self.notices.is_empty() {
+            let all = self.notices.join(" ");
+            line(ui, 69.0, &all, winui::ERROR(), "complete-notice");
+        }
+        winui::text(
+            &p,
+            o.x + LEFT,
+            o.y + 86.0,
+            crate::i18n::t("The file saved as"),
+            winui::TEXT(),
+        );
+        winui::readonly_field(
+            ui,
+            r(o, LEFT, 93.0, RIGHT - LEFT, 23.0),
+            &display_path(&self.path),
+            winui::BG(),
+            true,
+            "complete-saved",
+        );
+        let labels = ["Open with...", "Open folder", "Close", "Open"];
+        let at = crate::maclook::button_ends(&p, &labels[..2], &labels[2..], LEFT, RIGHT);
+        let mut button = |k: usize, kind| {
+            let at = r(o, at[k].0, 154.0, at[k].1, 21.0);
+            winui::button(ui, at, labels[k], kind, false, None)
+        };
+        let with = button(0, ButtonKind::Normal);
+        let folder = button(1, ButtonKind::Normal);
+        let close = button(2, ButtonKind::Normal);
+        let open = button(3, ButtonKind::Default);
+        // The checkbox is 24 in from what it is given: on the window's own left.
+        let footer = o + vec2(LEFT - 24.0, 0.0);
+        if let Some(s) = complete_footer(ui, footer, 129.0, &mut self.dont_show, RIGHT) {
+            self.snooze = Some(s);
+        }
+        self.answer(ui, [open, with, folder, close])
     }
 }
 
@@ -6360,6 +6514,9 @@ impl SpeedSettings {
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Outcome<SpeedChoice> {
+        if mac::on() {
+            return self.mac_show(ctx);
+        }
         let extra = self.note_extra;
         window(
             ctx,
@@ -7278,6 +7435,9 @@ impl ConfirmDelete {
     pub fn show(&mut self, ctx: &egui::Context) -> Outcome<(bool, bool)> {
         if crate::app::phone::active(ctx) {
             return self.phone(ctx);
+        }
+        if mac::on() {
+            return self.mac_show(ctx);
         }
         let n = self.ids.len() as u64;
         let extra = grow_extra(ctx, "confirm-delete");

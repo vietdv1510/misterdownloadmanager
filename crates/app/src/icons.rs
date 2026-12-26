@@ -300,7 +300,7 @@ impl Icon {
 
     /// The theme icon set's name for this icon (`crate::themeicons`), for the ones a set can
     /// replace: the toolbar's.
-    fn need(self) -> Option<&'static str> {
+    pub fn need(self) -> Option<&'static str> {
         Some(match self {
             Icon::AddUrl => "tb-add-url",
             Icon::AddTorrent => "tb-add-torrent",
@@ -679,11 +679,13 @@ pub enum EmptyIcon {
     Files,
     Torrent,
     Links,
+    /// The preview pane with nothing chosen (the Mac look; preview.rs draws its own elsewhere).
+    Picture,
 }
 
 impl EmptyIcon {
     #[cfg(test)]
-    pub const ALL: [EmptyIcon; 7] = [
+    pub const ALL: [EmptyIcon; 8] = [
         EmptyIcon::Downloads,
         EmptyIcon::Feeds,
         EmptyIcon::Accounts,
@@ -691,6 +693,7 @@ impl EmptyIcon {
         EmptyIcon::Files,
         EmptyIcon::Torrent,
         EmptyIcon::Links,
+        EmptyIcon::Picture,
     ];
 
     /// Lucide's circle-arrow-down, rss, key-round, globe, files and link (v1.63.0); the toolbar's
@@ -722,6 +725,11 @@ impl EmptyIcon {
                 r#"<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>"#,
                 r#"<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>"#,
             ),
+            // MDM's own: a landscape picture, its hills and sun.
+            EmptyIcon::Picture => concat!(
+                r#"<rect x="2" y="4" width="20" height="16" rx="3.5"/><circle cx="16" cy="9.3" r="1.7"/>"#,
+                r#"<path d="m2.6 17.2 4.7-4.8a2 2 0 0 1 2.8 0l7.4 7.4"/><path d="m14.2 16.4 1.3-1.3a2 2 0 0 1 2.8 0l3.2 3.1"/>"#,
+            ),
         }
     }
 
@@ -734,6 +742,7 @@ impl EmptyIcon {
             EmptyIcon::Files => "empty-files",
             EmptyIcon::Torrent => "empty-torrent",
             EmptyIcon::Links => "empty-links",
+            EmptyIcon::Picture => "empty-picture",
         }
     }
 

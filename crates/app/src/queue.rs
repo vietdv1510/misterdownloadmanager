@@ -174,6 +174,17 @@ pub enum QueueMark {
     Own(usize),
 }
 
+impl QueueMark {
+    /// Its icon's name in the Mac set (macicons.rs, there `mac-<name>`).
+    pub fn icon(self) -> String {
+        match self {
+            QueueMark::Main => "queue-main".to_owned(),
+            QueueMark::Sync => "queue-sync".to_owned(),
+            QueueMark::Own(n) => format!("queue-own-{}", n % 6),
+        }
+    }
+}
+
 /// Each queue's icon, in the queues' order; `syncs`: whether each is a synchronization queue.
 pub fn marks(syncs: impl IntoIterator<Item = bool>) -> Vec<QueueMark> {
     let (mut sync_seen, mut own) = (false, 0);

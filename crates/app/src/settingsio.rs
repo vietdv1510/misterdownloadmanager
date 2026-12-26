@@ -897,7 +897,7 @@ impl Change {
         match (risk.is_empty(), note.is_empty()) {
             (_, true) => risk.to_owned(),
             (true, false) => note,
-            (false, false) => format!("{risk} · {note}"),
+            (false, false) => format!("{risk}{}{note}", crate::maclook::between()),
         }
     }
 
@@ -1347,7 +1347,7 @@ pub fn note_text(note: &Note) -> String {
                     &[("path", &crate::i18n::ltr(path))],
                 ));
             }
-            parts.join(" · ")
+            parts.join(crate::maclook::between())
         }
         Note::BoxOff(sites) => sites
             .iter()

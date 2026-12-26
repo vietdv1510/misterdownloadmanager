@@ -199,6 +199,8 @@ fn fit_caption_until(p: &Painter, x: f32, caption: &str, until: Option<f32>) -> 
     let clip = p.clip_rect();
     // The far edge in English coordinates: the screen's left edge when mirrored.
     let edge = if rtl() { mx(clip.left()) } else { clip.right() };
+    // (Clear of the card a page lies on, in the Mac look.)
+    let edge = edge - if crate::maclook::on() { 8.0 } else { 0.0 };
     let end = until.map_or(edge - 6.0, |u| (u - 5.0).min(edge - 6.0));
     let room = end - x;
     if text_width(p, caption) <= room {
@@ -213,6 +215,26 @@ fn fit_caption_until(p: &Painter, x: f32, caption: &str, until: Option<f32>) -> 
 /// windows' Pause buttons) must not share one.
 fn widget_id(ui: &Ui, key: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
     egui::Id::unique((ui.ctx().viewport_id(), key))
+}
+
+thread_local! {
+    /// The page being laid out and how far it is scrolled up ([`scrolled`]).
+    static SCROLLED: std::cell::Cell<(usize, f32)> = const { std::cell::Cell::new((0, 0.0)) };
+}
+
+/// Lays out `body`, page `page` of a window, scrolled `up`: a control known by its place keeps its
+/// id, so its focus and its text's caret, while the page is scrolled (macoptions.rs).
+pub(crate) fn scrolled<R>(page: usize, up: f32, body: impl FnOnce() -> R) -> R {
+    let was = SCROLLED.replace((page, up));
+    let out = body();
+    SCROLLED.set(was);
+    out
+}
+
+/// `rc`'s place, for the id of a control known by it.
+fn spot(rc: Rect) -> (usize, i32, i32) {
+    let (page, up) = SCROLLED.get();
+    (page, rc.min.x as i32, (rc.min.y + up) as i32)
 }
 
 /// Pixel rect from spec numbers (x, y, w, h) relative to `origin`, where it is on screen.
@@ -256,8 +278,11 @@ pub fn banner(
     let extra = crate::dialogs::grow_extra(ui.ctx(), key);
     let h = PLANNED + extra;
     // `r` gives the rect where it is on screen (mirrored in RTL): the logo at the start side.
-    p.rect_filled(r(o, 0.0, 0.0, w, h), 0.0, FIELD());
-    fill_l(p, o.x, o.y + h, o.x + w - 1.0, o.y + h, FIELD_EDGE());
+    if !crate::maclook::on() {
+        // (The Mac look: one surface with the title bar above it.)
+        p.rect_filled(r(o, 0.0, 0.0, w, h), 0.0, FIELD());
+        fill_l(p, o.x, o.y + h, o.x + w - 1.0, o.y + h, FIELD_EDGE());
+    }
     crate::logo::paint(ui, r(o, 18.0, 18.0, 48.0, 48.0));
     // The headline on one line: cut with "..." at the far edge (a long translation), whole on
     // hover.
@@ -419,7 +444,10 @@ pub fn separator_dot(p: &Painter, x: f32, baseline: f32, color: Color32) -> Rect
         pos2(x + 1.5, baseline - 2.5),
         vec2(3.0, 3.0),
     ));
-    p.circle_filled(rc.center(), 1.5, color);
+    // The Mac look parts them by the gap alone; a list's own marks, in the text's ink, stay.
+    if !crate::maclook::on() || color == TEXT() {
+        p.circle_filled(rc.center(), 1.5, color);
+    }
     rc
 }
 
@@ -904,6 +932,10 @@ pub fn progress_bar(p: &Painter, rc: Rect, fraction: Option<f32>, time: f64) {
             ((t * 1.4 - 0.4).max(0.0), (t * 1.4).min(1.0))
         }
     };
+    if crate::maclook::on() {
+        crate::maclook::progress(p, rect(rc), from, to, c.progress_bar, rtl());
+        return;
+    }
     if era_bar(p, rect(rc), from, to, c.progress_bar, rtl()) {
         return;
     }
@@ -1974,8 +2006,10 @@ pub fn row_list(
     let mut ev = RowEvents::default();
     let id = widget_id(ui, ("row-list", id));
     let p = ui.painter().clone();
-    solid(&p, rc, FIELD_EDGE());
-    p.rect_filled(rc.shrink(1.0), 0.0, FIELD());
+    if !crate::maclook::list_box(&p, rc, FIELD()) {
+        solid(&p, rc, FIELD_EDGE());
+        p.rect_filled(rc.shrink(1.0), 0.0, FIELD());
+    }
     // Laid out in English, made where it is on screen.
     let inner = rect(rc).shrink(1.0);
     // The rows start a pixel into the inside and may end at its bottom edge: a list that holds
@@ -2172,7 +2206,11 @@ pub fn row_list(
             }
         };
         if let Some(f) = fill {
-            clip.rect_filled(rect(row), 0.0, f);
+            if crate::maclook::on() {
+                crate::maclook::row(&clip, rect(row).shrink2(vec2(2.0, 0.0)), f);
+            } else {
+                clip.rect_filled(rect(row), 0.0, f);
+            }
         }
         // A screen reader moving the focus to a row (#1190) selects it, as a click does, and
         // gives the list the keys.
@@ -2727,7 +2765,7 @@ impl Shine {
     fn of_button(look: crate::palette::ButtonLook) -> Option<Self> {
         use crate::palette::ButtonLook as B;
         match look {
-            B::Fluent | B::Breeze => None,
+            B::Fluent | B::Breeze | B::Mac => None,
             B::Luna => Some(Shine::Luna),
             B::Aero => Some(Shine::Aero),
             B::Aqua => Some(Shine::Aqua),
@@ -2787,6 +2825,10 @@ pub fn fill(p: &Painter, x0: f32, y0: f32, x1: f32, y1: f32, c: Color32) {
 /// row by row in the screen's own pixels: in rows of a point its edges are steps of two pixels at
 /// 200 % (#3521). At 100 % its rows are 7, 5, 3 and 1 pixels wide.
 pub fn arrow_head(p: &Painter, min: Pos2, down: bool, c: Color32) {
+    if crate::maclook::on() {
+        crate::maclook::chevron_to(p, min + vec2(3.5, 2.0), down, c);
+        return;
+    }
     let ppp = p.pixels_per_point();
     let (x0, y0) = ((min.x * ppp).round(), (min.y * ppp).round());
     let (w, rows) = ((7.0 * ppp).round(), (4.0 * ppp).round().max(1.0));
@@ -2855,6 +2897,11 @@ pub fn field_frame(p: &Painter, rc: Rect, look: FieldLook) {
         ),
     };
     p.rect_filled(rc, radius, inside);
+    if crate::maclook::on() {
+        let line = Stroke::new(crate::maclook::hairline(p), border);
+        p.rect_stroke(rc, radius, line, StrokeKind::Inside);
+        return;
+    }
     p.rect_stroke(
         rc,
         radius,
@@ -2878,6 +2925,10 @@ pub fn meter(p: &Painter, rc: Rect, fraction: f32) {
 
 /// [`meter`] filled in `fill` (the progress window's check or merge after the last byte, #736).
 pub fn meter_in(p: &Painter, rc: Rect, fraction: f32, fill: Color32) {
+    if crate::maclook::on() {
+        crate::maclook::progress(p, rc, 0.0, fraction.clamp(0.0, 1.0), fill, false);
+        return;
+    }
     let radius = control_radius().min(rc.height() / 4.0).floor();
     let c = crate::theme::colors();
     if era_bar(p, rc, 0.0, fraction.clamp(0.0, 1.0), fill, false) {
@@ -3087,6 +3138,10 @@ pub fn edit_focus_line(ui: &Ui, resp: &Response, rc: Rect) {
 /// frame, curving into the corners as Windows 11 draws it; dark: IDM's straight line.
 pub fn focus_bottom(p: &Painter, rc: Rect) {
     let h = crate::theme::metrics().focus_line;
+    if crate::maclook::on() {
+        crate::maclook::field_focus(p, rc, control_radius());
+        return;
+    }
     // GNOME: a ring inside the box, the accent half seen through.
     if crate::theme::current().controls.field_focus == crate::palette::FieldFocus::Ring {
         p.rect_stroke(
@@ -3187,7 +3242,11 @@ fn edit_text_laid(
 ) -> Response {
     // Tahoma −11: ascent 11, so the text cell top is baseline − 10 (top + 3 in a 21 px box),
     // the line centred in the box at any height (baseline_in).
-    let base = baseline_in(rc.top(), rc.height());
+    let mut base = baseline_in(rc.top(), rc.height());
+    if crate::maclook::on() {
+        // egui sets a line by San Francisco's own ascent: a little above where MDM's texts are.
+        base += 1.2;
+    }
     let inner = Rect::from_min_max(
         pos2(rc.left() + inset, base - 10.0),
         pos2(rc.right() - inset, base + 3.0),
@@ -3199,7 +3258,7 @@ fn edit_text_laid(
     // (The key first: asking the context inside its own lock deadlocks.)
     let opening = crate::dialogs::opening_key(ui.ctx());
     let opened = ui.data(|d| d.get_temp::<u64>(opening)).unwrap_or(0);
-    let edit_id = widget_id(ui, ("edit-box", rc.min.x as i32, rc.min.y as i32, opened));
+    let edit_id = widget_id(ui, ("edit-box", spot(rc), opened));
     let mut frame_right = false;
     if enabled {
         let frame = ui.interact(rc, edit_id.with("frame"), pointer_only());
@@ -3335,6 +3394,9 @@ fn edit_text_laid(
         // The caret in the box's own ink: egui's default (a pale blue in its dark style) was
         // all but invisible on a light box.
         ui.visuals_mut().text_cursor.stroke.color = color;
+        if crate::maclook::on() {
+            ui.visuals_mut().text_cursor.stroke = Stroke::new(1.2, crate::theme::colors().accent);
+        }
         without_alt_text(ui, |ui| ui.add_enabled_ui(enabled, |ui| ui.add(te)).inner)
     });
     keep_selection_on_right_click(&resp, frame_right, before);
@@ -4471,6 +4533,11 @@ fn combo_chevron(p: &Painter, rc: Rect) {
         rc.right() - 1.0 - 19.0
     };
     let (cx, cy) = (arrow_left + 6.0, rc.top() + 8.0);
+    if crate::maclook::on() {
+        let at = pos2(arrow_left + 9.5, rc.center().y);
+        crate::maclook::chevron(p, at, crate::theme::colors().combo_chevron);
+        return;
+    }
     p.line(
         vec![
             pos2(cx, cy + 0.5),
@@ -5201,6 +5268,10 @@ pub fn group_box(p: &Painter, rc: Rect, gap: Option<(f32, f32)>) {
         let (a, b) = (mcol(g0), mcol(g1));
         (a.min(b), a.max(b))
     });
+    if crate::maclook::on() {
+        crate::maclook::group(p, rc, gap.map(|(a, b)| (a - 3.0, b + 4.0)), GROUP_LINE());
+        return;
+    }
     match gap {
         Some((g0, g1)) => {
             hline(p, l, g0 - 1.0, t, GROUP_LINE());
@@ -5783,11 +5854,7 @@ fn button_face(
         Sense::hover()
     };
     // Keyed by its place, not its label: Pause becoming Resume keeps the focus.
-    let resp = ui.interact(
-        rc,
-        widget_id(ui, ("button", rc.min.x as i32, rc.min.y as i32)),
-        sense,
-    );
+    let resp = ui.interact(rc, widget_id(ui, ("button", spot(rc))), sense);
     pass_focus_on(ui, &resp, enabled);
     expose(
         &resp,
@@ -5899,11 +5966,16 @@ fn paint_button(
     let c = crate::theme::colors();
     let m = crate::theme::metrics();
     let look = crate::theme::current().controls.button;
+    if look == ButtonLook::Mac {
+        let flat = matches!(kind, ButtonKind::Default | ButtonKind::Accent) && shape == Shape::Push;
+        let small = shape == Shape::Small;
+        return crate::maclook::button(p, rc, face.fill, face.border, flat, small);
+    }
     let part = shape != Shape::Push;
     let radius = match look {
         _ if shape == Shape::DropDown => control_radius(),
         _ if part => control_radius().min((rc.height() / 3.0).floor()),
-        ButtonLook::Fluent | ButtonLook::Breeze => control_radius(),
+        ButtonLook::Fluent | ButtonLook::Breeze | ButtonLook::Mac => control_radius(),
         ButtonLook::Luna | ButtonLook::Aero => m.button_radius,
         // Mac OS X's push buttons are round at the ends.
         ButtonLook::Aqua => (rc.height() / 2.0).floor(),
@@ -6004,6 +6076,12 @@ fn button_colors_in(
             ..face
         };
     }
+    // macOS: the default button is the accent's, flat.
+    let kind = if look == crate::palette::ButtonLook::Mac && kind == ButtonKind::Default {
+        ButtonKind::Accent
+    } else {
+        kind
+    };
     if kind == ButtonKind::Accent {
         // The accent filled, a shade lighter under the pointer and darker pressed.
         let (fill, text) = match state {
@@ -6280,6 +6358,10 @@ pub fn focus_ring_round(p: &Painter, rc: Rect, radius: f32) {
     if !keyboard_in_use(p.ctx()) || crate::app::phone::active(p.ctx()) {
         return;
     }
+    if crate::maclook::on() {
+        crate::maclook::halo(p, rc.expand(2.0), radius + 2.0);
+        return;
+    }
     let ink = crate::theme::colors().focus_ring;
     // GNOME: a rounded ring, as wide as two points, the controls' corners.
     match crate::theme::current().controls.focus {
@@ -6537,6 +6619,22 @@ fn era_check(p: &Painter, rc: Rect, on: bool, state: State, round: bool) -> bool
 
 pub fn check_box_glyph(p: &Painter, rc: Rect, checked: bool, state: State) {
     if era_check(p, rc, checked, state, false) {
+        return;
+    }
+    if crate::maclook::on() {
+        // A little smaller than its place, so rows of them don't touch.
+        let rc = rc.shrink(0.6).translate(vec2(0.0, 0.7));
+        let m = crate::theme::metrics();
+        if checked {
+            p.rect_filled(rc, m.check_radius, fluent_accent(state));
+            crate::maclook::tick(p, rc, fluent_mark());
+        } else {
+            let (inside, edge) = fluent_box(state);
+            let inside = inside.unwrap_or(crate::theme::colors().field_disabled);
+            p.rect_filled(rc, m.check_radius, inside);
+            let line = Stroke::new(crate::maclook::hairline(p), edge);
+            p.rect_stroke(rc, m.check_radius, line, StrokeKind::Inside);
+        }
         return;
     }
     // KDE: the box's edge in the accent under the pointer; checked, the accent's edge around
@@ -6862,7 +6960,12 @@ pub fn radio_light_until(
         if adwaita {
             p.circle_stroke(c, 5.5, Stroke::new(2.0, ring));
         } else {
-            p.circle_stroke(c, 6.0, Stroke::new(1.0, ring));
+            let line = if crate::maclook::on() {
+                crate::maclook::hairline(&p)
+            } else {
+                1.0
+            };
+            p.circle_stroke(c, 6.5 - line / 2.0, Stroke::new(line, ring));
         }
         // Pressed, Windows 11 shows the dot to come.
         if state == State::Pressed && !adwaita {
@@ -7073,7 +7176,12 @@ pub fn empty_state(
         (body.center().y - block_h / 2.0).max(body.top() + if side > 30.0 { 16.0 } else { 8.0 });
     let cx = body.center().x;
     // Drawn at the screen's pixel size (paint_icon), its lines 1.5 points wide.
-    let src = icon.source(side as u32, MUTED());
+    let ink = if crate::maclook::on() {
+        crate::maclook::list_ink(true)
+    } else {
+        MUTED()
+    };
+    let src = icon.source(side as u32, ink);
     paint_icon(
         ui,
         &p,
@@ -7137,6 +7245,11 @@ pub fn status_icon(
     on_selection: bool,
 ) {
     let rc = rect(Rect::from_min_size(min, vec2(MARK, MARK)));
+    let rc = if crate::maclook::on() {
+        rc.shrink(1.2).translate(vec2(0.0, 0.7))
+    } else {
+        rc
+    };
     let theme_ink = if on_selection {
         SELECTION_TEXT()
     } else {
@@ -7921,6 +8034,11 @@ pub fn radio_keys(ui: &Ui, group: &[Response]) -> Option<usize> {
 /// white line 1 px longer so it covers the far end.
 pub fn etched_h(p: &Painter, x: f32, y: f32, w: f32) {
     let x = rect(Rect::from_min_size(pos2(x, y), vec2(w, 2.0))).left();
+    if crate::maclook::on() {
+        let line = Stroke::new(crate::maclook::hairline(p), ETCH_SHADOW());
+        p.hline(x..=x + w, y + 1.0, line);
+        return;
+    }
     hline(p, x, x + w - 2.0, y, ETCH_SHADOW());
     px(p, x + w - 1.0, y, ETCH_LIGHT());
     hline(p, x, x + w - 1.0, y + 1.0, ETCH_LIGHT());
@@ -7929,6 +8047,11 @@ pub fn etched_h(p: &Painter, x: f32, y: f32, w: f32) {
 /// Etched vertical separator in English rect `x, y, 2 × h`.
 pub fn etched_v(p: &Painter, x: f32, y: f32, h: f32) {
     let x = rect(Rect::from_min_size(pos2(x, y), vec2(2.0, h))).left();
+    if crate::maclook::on() {
+        let line = Stroke::new(crate::maclook::hairline(p), ETCH_SHADOW());
+        p.vline(x + 1.0, y..=y + h, line);
+        return;
+    }
     vline(p, x, y, y + h - 2.0, ETCH_SHADOW());
     px(p, x, y + h - 1.0, ETCH_LIGHT());
     vline(p, x + 1.0, y, y + h - 1.0, ETCH_LIGHT());
@@ -8076,13 +8199,20 @@ pub fn tabs_light(
         rc.right() - 3.0,
         rc.bottom() - 2.0,
     );
-    fill(&p, l, t, rr, b, LIGHT_PAGE());
-    hline(&p, l, rr, t, border);
-    hline(&p, l, rr, b, border);
-    vline(&p, l, t, b, border);
-    vline(&p, rr, t, b, border);
-    fill(&p, rr + 1.0, t, rr + 2.0, b + 1.0, shadow);
-    hline(&p, l, rr + 2.0, b + 1.0, shadow);
+    let mac = crate::maclook::on();
+    if mac {
+        // The tabs are a segmented control over the page, a panel of its own.
+        let page = Rect::from_min_max(pos2(l, t + 3.0), pos2(rr + 1.0, b + 1.0));
+        crate::maclook::card(&p, page);
+    } else {
+        fill(&p, l, t, rr, b, LIGHT_PAGE());
+        hline(&p, l, rr, t, border);
+        hline(&p, l, rr, b, border);
+        vline(&p, l, t, b, border);
+        vline(&p, rr, t, b, border);
+        fill(&p, rr + 1.0, t, rr + 2.0, b + 1.0, shadow);
+        hline(&p, l, rr + 2.0, b + 1.0, shadow);
+    }
     // (selected range, unselected range, label x, label shown), from the client origin.
     type Placed = ((f32, f32), (f32, f32), f32, String);
     let placed: Vec<Placed> = if tabs.iter().all(|t| crate::i18n::t(t.label) == t.label) {
@@ -8102,6 +8232,14 @@ pub fn tabs_light(
             })
             .collect()
     };
+    if mac && let (Some(first), Some(last)) = (placed.first(), placed.last()) {
+        let (a, b) = (mcol(o.x + first.1.0), mcol(o.x + last.1.1));
+        let track = Rect::from_min_max(
+            pos2(a.min(b) - 2.0, rc.top() - 2.0),
+            pos2(a.max(b) + 3.0, t - 1.0),
+        );
+        crate::maclook::segments(&p, track);
+    }
     let mut clicked = None;
     // The strip as a tab list in the accessibility tree, the tabs its children: UI Automation
     // and AT-SPI read a tab's "of n" from its container, never from the tab itself — so the
@@ -8174,6 +8312,20 @@ pub fn tabs_light(
         } else {
             shadow
         };
+        if mac {
+            let (a, b) = (mcol(o.x + unsel_x.0), mcol(o.x + unsel_x.1));
+            let pill = Rect::from_min_max(pos2(a.min(b), rc.top()), pos2(a.max(b) + 1.0, t - 3.0));
+            crate::maclook::segment(&p, pill, sel, resp.hovered());
+            let font = crate::maclook::segment_font(sel);
+            let shown = ellipsize(&p, &font, crate::i18n::t(tab.label), pill.width() - 6.0);
+            let x = (pill.center().x - text_width_font(&p, font.clone(), &shown) / 2.0).round();
+            let drawn = text_at(&p, font, x, rc.top() + 12.0, &shown, LIGHT_TEXT());
+            show_focus(ui, &resp, pill.shrink(2.0));
+            if shown != crate::i18n::t(tab.label) {
+                full_on_hover(ui, drawn, ("tab-light-label", i), crate::i18n::t(tab.label));
+            }
+            return;
+        }
         fill(&p, x0, y0, x1, t, face);
         hline(&p, x0 + 1.0, x1 - 1.0, y0, border);
         vline(&p, x0, y0 + 1.0, t, border);
@@ -8278,6 +8430,10 @@ pub fn chevron_light(p: &Painter, at: Pos2, enabled: bool) {
     } else {
         CHEVRON_DISABLED()
     };
+    if crate::maclook::on() {
+        crate::maclook::chevron(p, at + vec2(4.0, 2.4), c);
+        return;
+    }
     p.line(
         vec![
             at + vec2(0.5, 0.5),
@@ -8435,6 +8591,12 @@ pub fn combo_light_icons(
     }
     let p = ui.painter().clone();
     dropdown_frame_light(&p, rc, State::of(&resp, enabled).open_if(open));
+    // The Mac look's taller ones (macoptions.rs): the text and the chevron in their middle.
+    let down = if rc.height() == 25.0 && crate::maclook::dark() {
+        2.0
+    } else {
+        0.0
+    };
     let color = if enabled {
         LIGHT_TEXT()
     } else {
@@ -8459,7 +8621,7 @@ pub fn combo_light_icons(
         &p,
         tahoma(),
         lead(rc) + (FACE_LEAD + room) * fwd(),
-        rc.top() + 13.0,
+        rc.top() + 13.0 + down,
         &label,
         color,
     );
@@ -8472,7 +8634,7 @@ pub fn combo_light_icons(
     } else {
         rc.right() - 13.0
     };
-    chevron_light(&p, pos2(chevron_x, rc.top() + 8.0), enabled);
+    chevron_light(&p, pos2(chevron_x, rc.top() + 8.0 + down), enabled);
     // Over the face (drawn before it, the face hid it).
     show_focus(ui, &resp, rc.shrink(3.0));
     // A phone: the choices in a modal dialog of radio rows, as Android's own choices are, never
@@ -8720,7 +8882,18 @@ pub fn icon_button_light(ui: &mut Ui, rc: Rect, id: &str, enabled: bool, tip: &s
         None,
     );
     let p = ui.painter();
-    button_like(p, rc, State::of(&resp, enabled));
+    if crate::maclook::on() {
+        // Its glyph alone, a tint under it for the pointer.
+        let c = crate::theme::colors();
+        let tint = match State::of(&resp, enabled) {
+            State::Hot => c.subtle_hot,
+            State::Pressed => c.subtle_pressed,
+            _ => Color32::TRANSPARENT,
+        };
+        p.rect_filled(rc, control_radius(), tint);
+    } else {
+        button_like(p, rc, State::of(&resp, enabled));
+    }
     show_focus(ui, &resp, rc.shrink(2.0));
     // No label of its own: its tooltip says what it does (translated).
     resp.on_hover_text(crate::i18n::t(tip))
@@ -8746,6 +8919,10 @@ pub fn to_tray_button(ui: &mut Ui, rc: Rect, id: &str, tip: &str) -> Response {
 pub fn close_button(ui: &mut Ui, rc: Rect, id: &str, tip: &str) -> Response {
     let resp = icon_button_light(ui, rc, id, true, tip);
     let c = rc.center().round();
+    if crate::maclook::on() {
+        crate::maclook::cross(ui.painter(), rc.center(), 4.0, MUTED());
+        return resp;
+    }
     let ink = Stroke::new(1.0, LIGHT_TEXT());
     // Close's cross, 8 px across, its strokes through pixel centres.
     let (a, b) = (
@@ -13645,7 +13822,7 @@ example.org"; // values typed in, not texts to translate
                 // The era themes: pressed deepens the face; under the pointer the face lightens
                 // (Windows 7, Mac OS X) or Windows XP's glow shows inside the edge.
                 use crate::palette::ButtonLook as B;
-                if matches!(look, B::Luna | B::Aero | B::Aqua) {
+                if matches!(look, B::Luna | B::Aero | B::Aqua | B::Mac) {
                     assert_ne!(pressed.fill, rest.fill, "pressed deepens the face");
                     if look == B::Luna {
                         assert!(c.button_glow.a() > 0, "XP glows under the pointer");

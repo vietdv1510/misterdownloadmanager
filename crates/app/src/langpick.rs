@@ -198,13 +198,15 @@ impl Picker {
         let filtered = self.selected;
         let list_h = h - LIST_TOP;
         let shown_list = r(o, x, y + LIST_TOP, w, list_h);
-        p.rect_filled(shown_list, 0.0, winui::FIELD());
-        p.rect_stroke(
-            shown_list,
-            0.0,
-            egui::Stroke::new(1.0, winui::FIELD_EDGE()),
-            egui::StrokeKind::Inside,
-        );
+        if !crate::maclook::list_box(&p, shown_list, winui::FIELD()) {
+            p.rect_filled(shown_list, 0.0, winui::FIELD());
+            p.rect_stroke(
+                shown_list,
+                0.0,
+                egui::Stroke::new(1.0, winui::FIELD_EDGE()),
+                egui::StrokeKind::Inside,
+            );
+        }
         // Rows laid out in English, made where they are on screen: the flag and the
         // language's own name from the leading edge, its English name at the trailing one,
         // the scroll bar after them.
@@ -396,12 +398,17 @@ impl Picker {
             let on = self.selected == *entry;
             // The shared list's colours: the selection (its dark value in dark mode),
             // the row under the pointer tinted.
+            let (lit, radius) = if crate::maclook::on() {
+                (winui::rect(row).shrink2(egui::vec2(3.0, 0.0)), 5.0)
+            } else {
+                (winui::rect(row), 0.0)
+            };
             if on {
-                clip.rect_filled(winui::rect(row), 0.0, winui::ROW_SELECTED());
+                clip.rect_filled(lit, radius, winui::ROW_SELECTED());
             } else if let Some(c) =
                 winui::subtle_fill(winui::State::of(&resp, true), crate::theme::colors())
             {
-                clip.rect_filled(winui::rect(row), 0.0, c);
+                clip.rect_filled(lit, radius, c);
             }
             let (fg, muted) = if on {
                 (

@@ -175,7 +175,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # Finished downloads dragged out of the list (unix.rs mac_drag, #1210): a dragging session of
 # the files' URLs. "block2": a look at the app's keys before its windows get them (a held Space
 # and Quick Look, unix.rs quick_look).
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "objc2-core-foundation", "NSSharingService", "NSWindow", "NSView", "NSResponder", "NSEvent", "NSColor", "NSApplication", "NSDockTile", "NSControl", "NSImageView", "NSProgressIndicator", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboard", "block2"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "objc2-core-foundation", "NSSharingService", "NSWindow", "NSView", "NSResponder", "NSEvent", "NSColor", "NSApplication", "NSDockTile", "NSControl", "NSImageView", "NSProgressIndicator", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboard", "NSMenu", "NSMenuItem", "block2"] }
 block2 = "0.6.2"
 # The system's Quick Look panel for a finished download (unix.rs quick_look, discussion #3563).
 objc2-quick-look-ui = { version = "0.3.2", default-features = false, features = ["std", "QLPreviewItem", "QLPreviewPanel", "objc2-app-kit"] }

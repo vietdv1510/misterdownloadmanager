@@ -169,7 +169,8 @@ impl Set {
                 Some(n) => (n, true),
                 None => (stem, false),
             };
-            if !NEEDS.iter().any(|(n, _)| *n == need) {
+            // `mac-*`: the Mac set's icons of its own.
+            if !need.starts_with("mac-") && !NEEDS.iter().any(|(n, _)| *n == need) {
                 continue;
             }
             let file = match ext.to_ascii_lowercase().as_str() {
@@ -583,6 +584,15 @@ static SETS: LazyLock<Mutex<HashMap<String, Arc<Set>>>> = LazyLock::new(|| {
             "tb-scheduler.png", "tb-start-queue.png", "tb-stop-all.png", "tb-stop-queue.png",
             "tb-stop.png", "tb-preview.png", "ui-to-tray.png"]);
     sets.insert("aqua".to_owned(), Arc::new(Set::from_files(aqua, false)));
+    // Drawings only, one size for all: drawn at the size they are shown at.
+    let mac = crate::macicons::SET
+        .iter()
+        .map(|(name, svg)| (24, *name, Arc::from(svg.as_bytes())));
+    sets.insert("mac".to_owned(), Arc::new(Set::from_files(mac, false)));
+    let mac = crate::maclook::DARK_ICONS
+        .iter()
+        .map(|(name, svg)| (24, *name, Arc::from(svg.as_bytes())));
+    sets.insert("mac-dark".to_owned(), Arc::new(Set::from_files(mac, false)));
     Mutex::new(sets)
 });
 

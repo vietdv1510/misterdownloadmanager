@@ -13,6 +13,9 @@ use crate::winui::{self, ButtonKind, fill_l as fill, px_l as px, r, text};
 
 use crate::winui::caption::CaptionButton;
 
+#[path = "macprogress.rs"]
+mod mac;
+
 /// The drawn title bar's height (#63): Windows only, where the frame is ours
 /// (win32::progress_frame); Linux and macOS keep the system's decorations, which take no buttons
 /// of ours (Wayland even places them itself), so the hide button sits in the tab row there.
@@ -24,6 +27,11 @@ const TITLE_H: f32 = if cfg!(windows) {
 
 /// Extra height added to the top tab pane, for all the rows of Download status ([`row`]).
 const RENAME_DROP: f32 = 48.0;
+
+/// [`RENAME_DROP`], none in the dark Mac look: its page has its rows in the details.
+fn rename_drop() -> f32 {
+    if mac::on() { 0.0 } else { RENAME_DROP }
+}
 
 /// The distance between two rows of Download status. 20 points are whole pixels at every display
 /// scale in steps of 5 %, so the rows stay evenly spaced on the screen too (#3646), and the
@@ -112,6 +120,8 @@ struct Strip {
     ppp: f32,
     /// Each row of pixels' colours: not here yet, here, a connection's start.
     rows: Vec<[Color32; 3]>,
+    /// How many pixels each row is short of at both ends (the Mac look's round corners).
+    corner: Vec<usize>,
     mesh: egui::Mesh,
 }
 
@@ -127,11 +137,13 @@ impl Strip {
     /// The bar's frame painted at `o`, and its inside, nothing here yet.
     fn new(p: &egui::Painter, o: Pos2) -> Strip {
         let (x0, y0) = (o.x + 17.0, o.y + 249.0);
-        let border = crate::theme::colors().segment_border;
-        fill(p, x0, y0, x0 + 512.0, y0, border);
-        fill(p, x0, y0 + 14.0, x0 + 512.0, y0 + 14.0, border);
-        fill(p, x0, y0, x0, y0 + 14.0, border);
-        fill(p, x0 + 512.0, y0, x0 + 512.0, y0 + 14.0, border);
+        if !crate::maclook::on() {
+            let border = crate::theme::colors().segment_border;
+            fill(p, x0, y0, x0 + 512.0, y0, border);
+            fill(p, x0, y0 + 14.0, x0 + 512.0, y0 + 14.0, border);
+            fill(p, x0, y0, x0, y0 + 14.0, border);
+            fill(p, x0 + 512.0, y0, x0 + 512.0, y0 + 14.0, border);
+        }
         let ppp = p.pixels_per_point();
         let px = |v: f32| (v * ppp).round();
         let inside = winui::rect(Rect::from_min_max(
@@ -148,6 +160,17 @@ impl Strip {
             cols,
             rtl: winui::rtl(),
             ppp,
+            corner: (0..rows)
+                .map(|y| {
+                    if !crate::maclook::on() {
+                        return 0;
+                    }
+                    let r = (4.0 * ppp).min(rows as f32 / 2.0);
+                    let from_end = (y as f32 + 0.5).min(rows as f32 - y as f32 - 0.5);
+                    let up = (r - from_end).max(0.0);
+                    (r - (r * r - up * up).sqrt()).round() as usize
+                })
+                .collect(),
             rows: (0..rows)
                 .map(|y| [&s.missing, &s.done, &s.start].map(|c| shade(c, y, rows)))
                 .collect(),
@@ -176,8 +199,13 @@ impl Strip {
         let at =
             |x: usize, y: usize| egui::pos2(self.left + x as f32, self.top + y as f32) / self.ppp;
         for (y, colours) in self.rows.iter().enumerate() {
+            let short = self.corner[y];
+            let (a, b) = (a.max(short), (b + 1).min(self.cols.saturating_sub(short)));
+            if b <= a {
+                continue;
+            }
             self.mesh.add_colored_rect(
-                egui::Rect::from_min_max(at(a, y), at(b + 1, y + 1)),
+                egui::Rect::from_min_max(at(a, y), at(b, y + 1)),
                 colours[part as usize],
             );
         }
@@ -237,6 +265,11 @@ impl Progress {
         self.details = true;
     }
 }
+
+/// The page's card in the Mac look, from one side to the other (English x): the bar and the
+/// buttons under it end with it.
+const CARD_LEFT: f32 = 18.5;
+const CARD_RIGHT: f32 = 530.0;
 
 /// A torrent's details tabs (M15, D-014), in the place of the connections table.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -664,7 +697,7 @@ impl Progress {
 
     fn status_drop(&self) -> f32 {
         let _ = self;
-        RENAME_DROP
+        rename_drop()
     }
 
     /// Synchronise the Rename box from `item.rename_on_complete` on first display and whenever
@@ -760,7 +793,10 @@ impl Progress {
         };
         let drop = self.status_drop();
         let body = if self.details {
-            [548.0, 412.0 + drop + torrent_drop(item)]
+            [
+                548.0,
+                412.0 + drop + torrent_drop(item) + mac::details_drop(item),
+            ]
         } else {
             [548.0, 241.0 + drop]
         };
@@ -814,7 +850,7 @@ impl Progress {
         // In the stack of download windows (#3020), at the size it opens with, with room kept
         // below for its details (Show details never takes it past the screen's edge or over the
         // window under it).
-        let grow = (412.0 + drop + torrent_drop(item) - body[1]).max(0.0);
+        let grow = (412.0 + drop + torrent_drop(item) + mac::details_drop(item) - body[1]).max(0.0);
         if let Some(p) = crate::dialogs::place(ctx, key, shown, Some(("progress", grow))) {
             builder = builder.with_position(p);
         }
@@ -1035,6 +1071,10 @@ impl Progress {
         }
         let hide = self.tabs(ui, o);
         let hide_tab = match self.tab {
+            Tab::Status if mac::on() => {
+                self.mac_status(ui, o, item, snap, frac);
+                false
+            }
             Tab::Status => {
                 self.status_page(ui, o, item, snap, frac);
                 false
@@ -1056,7 +1096,11 @@ impl Progress {
         // The progress bar: IDM's green on the shared, themed track. After the last byte, while
         // the file is checked or a video joined (#736), it starts again in the accent colour and
         // shows how far that is.
-        let bar = r(lower, 17.0, 180.0, 513.0, 16.0);
+        let bar = if crate::maclook::on() {
+            r(lower, CARD_LEFT, 180.0, CARD_RIGHT - CARD_LEFT, 16.0)
+        } else {
+            r(lower, 17.0, 180.0, 513.0, 16.0)
+        };
         let finishing = finishing_fraction(snap);
         match finishing {
             Some(f) => winui::meter_in(&p, bar, f as f32, crate::theme::colors().accent),
@@ -1079,7 +1123,7 @@ impl Progress {
             crate::i18n::mark("Show details >>")
         };
         let other_tab = self.tab != Tab::Status;
-        let kind = if other_tab {
+        let kind = if other_tab && !mac::on() {
             ButtonKind::Default
         } else {
             ButtonKind::Normal
@@ -1123,7 +1167,22 @@ impl Progress {
         if web_page {
             row.insert(1, (open_label, 176.0, 127.0));
         }
-        let placed = winui::button_row(&p, &row, 8.0, 30.0, 200.0);
+        let mac = crate::maclook::on();
+        let placed = if mac {
+            // Details (and Open in browser) at the window's left, the answers at its right with
+            // Pause / Resume last, as macOS has them.
+            let label: Vec<&str> = row.iter().map(|b| b.0).collect();
+            let [ref start @ .., pause, cancel] = label[..] else {
+                unreachable!("three or four buttons")
+            };
+            let mut at =
+                crate::maclook::button_ends(&p, start, &[cancel, pause], CARD_LEFT, CARD_RIGHT);
+            let n = at.len();
+            at.swap(n - 2, n - 1);
+            at
+        } else {
+            winui::button_row(&p, &row, 8.0, 30.0, 200.0)
+        };
         let (details_at, open_at, pause_at, cancel_at) = match placed[..] {
             [details, open, pause, cancel] => (details, Some(open), pause, cancel),
             [details, pause, cancel] => (details, None, pause, cancel),
@@ -1162,6 +1221,12 @@ impl Progress {
         }
         let running = item.status == Status::Downloading;
         let (label, pkind) = pause_button(item.status, live, endless);
+        // The Mac look: Resume, the way on for a stopped download, is the window's blue button.
+        let pkind = if mac && label == "Resume" && !other_tab && !web_page {
+            ButtonKind::Default
+        } else {
+            pkind
+        };
         if winui::button(
             ui,
             r(lower, pause_at.0, 206.0, pause_at.1, 22.0),
@@ -1193,17 +1258,23 @@ impl Progress {
             };
         }
 
+        if self.details && mac::on() {
+            self.mac_details(ui, lower, item, snap);
+        }
+        let lower = lower + vec2(0.0, mac::details_drop(item));
         if self.details && item.torrent.is_some() {
             self.torrent_details(ui, &p, lower + vec2(0.0, torrent_drop(item)), item);
         } else if self.details {
-            winui::text_in_window(
-                ui,
-                &p,
-                lower.x + 137.0,
-                lower.y + 242.0,
-                crate::i18n::t("Start positions and download progress by connections"),
-                winui::TEXT(),
-            );
+            if !mac::on() {
+                winui::text_in_window(
+                    ui,
+                    &p,
+                    lower.x + 137.0,
+                    lower.y + 242.0,
+                    crate::i18n::t("Start positions and download progress by connections"),
+                    winui::TEXT(),
+                );
+            }
             segment_bar(&p, lower, item, drawn.1);
             connections(ui, &p, lower, snap);
         }
@@ -1900,7 +1971,7 @@ fn hide_tab(ui: &mut Ui, o: Pos2) -> bool {
     // room right of the Remember caption (which ends before x 300).
     let rc = winui::button_rect_for(
         ui.painter(),
-        r(o, 401.0, 135.0 + RENAME_DROP, 96.0, 21.0),
+        r(o, 401.0, 135.0 + rename_drop(), 96.0, 21.0),
         "Hide tab",
         190.0,
     );
@@ -1992,6 +2063,9 @@ impl Progress {
             (row(5), 135.0),
             (row(6), 135.0),
         ];
+        // The Mac look: every value in one column, its label quieter, a dash where there is none.
+        let mac = crate::maclook::on();
+        let label_ink = if mac { winui::MUTED() } else { winui::TEXT() };
         let rows: Vec<(&str, f32, f32, String)> = figures
             .into_iter()
             .zip(AT)
@@ -2011,18 +2085,12 @@ impl Progress {
             if explained && label != "Status" {
                 continue;
             }
-            let vx = if vx == 135.0 {
+            let vx = if vx == 135.0 || mac {
                 column
             } else {
                 vx.max(after(label))
             };
-            text(
-                p,
-                o.x + 33.0,
-                o.y + base,
-                crate::i18n::t(label),
-                winui::TEXT(),
-            );
+            text(p, o.x + 33.0, o.y + base, crate::i18n::t(label), label_ink);
             // Light mode shows the status value in pure blue (light-dialogs.md).
             let vc = if label == "Status" {
                 crate::theme::colors().status_value
@@ -2043,6 +2111,9 @@ impl Progress {
                     crate::torrentdlg::spinner(ui, winui::rect(at).center(), 5.0);
                 }
             } else {
+                if mac && value.is_empty() {
+                    text(p, o.x + vx, o.y + base, "–", winui::MUTED());
+                }
                 fit(ui, label, vx, base, &value, vc);
                 spoken(ui, label, base, &value);
             }
@@ -2087,7 +2158,7 @@ impl Progress {
         {
             // i18n: label before where a download's server is (its country and round trip)
             let label = crate::i18n::t("Server");
-            text(p, o.x + 33.0, o.y + row(7), label, winui::TEXT());
+            text(p, o.x + 33.0, o.y + row(7), label, label_ink);
             crate::whereis::line(
                 ui,
                 o.x + column.max(33.0 + winui::text_width(p, label).ceil() + 6.0),
@@ -2272,8 +2343,13 @@ impl Progress {
         // Right below the last row there is: a torrent and a gallery have no Server row.
         let no_server =
             (item.torrent.is_some() || item.gallery.is_some()) && item.video_helper().is_none();
-        let base = row(if no_server { 7 } else { 8 });
-        let top = base - 13.0;
+        let own = mac::on();
+        let (base, left, right) = if own {
+            (mac::rename_base(item), CARD_LEFT, CARD_RIGHT)
+        } else {
+            (row(if no_server { 7 } else { 8 }), 33.0, PAGE_TEXT_RIGHT)
+        };
+        let top = base - if own { 14.5 } else { 13.0 };
         // i18n: noun: label before the deferred new file or folder name in the progress window
         let rename_label = crate::i18n::t("Rename");
         // i18n: verb: button that saves the deferred rename in the progress window
@@ -2281,15 +2357,18 @@ impl Progress {
         // i18n: status shown in green beside the Rename box once the new name is saved
         let saved_text = crate::i18n::t("Saved");
 
-        text(p, o.x + 33.0, o.y + base, rename_label, winui::TEXT());
+        let ink = if own { winui::MUTED() } else { winui::TEXT() };
+        text(p, o.x + left, o.y + base, rename_label, ink);
 
         let saved_w = winui::text_width(p, saved_text).ceil().max(38.0);
         let btn_w = (winui::text_width(p, crate::i18n::t(confirm_key)) + 20.0)
             .ceil()
             .max(52.0);
-        let saved_x = PAGE_TEXT_RIGHT - saved_w;
-        let btn_x = saved_x - 8.0 - btn_w;
-        let edit_x = column.max(33.0 + winui::text_width(p, rename_label).ceil() + 6.0);
+        // The dark Mac look: "Saved" takes the button's place until the name changes again.
+        let btn_w = if own { btn_w.max(saved_w) } else { btn_w };
+        let saved_x = right - if own { btn_w } else { saved_w };
+        let btn_x = if own { saved_x } else { saved_x - 8.0 - btn_w };
+        let edit_x = column.max(left + winui::text_width(p, rename_label).ceil() + 6.0);
         let edit_w = (btn_x - 6.0 - edit_x).max(100.0);
 
         let disabled_reason = (item.status != Status::Complete)
@@ -2338,14 +2417,13 @@ impl Progress {
         } else {
             ButtonKind::Disabled
         };
-        let btn_resp = winui::button(
-            ui,
-            r(o, btn_x, top, btn_w, 21.0),
-            confirm_key,
-            btn_kind,
-            false,
-            None,
-        );
+        let btn_rc = r(o, btn_x, top, btn_w, 21.0);
+        let btn_resp = if own && enabled && self.rename_show_saved {
+            let id = egui::Id::unique(("progress-rename-saved", self.id));
+            ui.interact(winui::rect(btn_rc), id, egui::Sense::hover())
+        } else {
+            winui::button(ui, btn_rc, confirm_key, btn_kind, false, None)
+        };
         let clicked = btn_resp.clicked();
         let enter = edit_resp.has_focus() && winui::take_key(ui, egui::Key::Enter);
         let assistive = winui::value_set_by_assistive(&edit_resp);
@@ -2890,15 +2968,17 @@ fn table_menu(
     let mut chosen = None;
     let body_h = table_body_height(shown);
     let outer = r(o, 17.0, 273.0, 513.0, body_h + 28.0);
-    winui::solid(p, outer, winui::FIELD_EDGE());
-    fill(
-        p,
-        o.x + 18.0,
-        o.y + 274.0,
-        o.x + 528.0,
-        o.y + 299.0 + body_h,
-        winui::FIELD(),
-    );
+    if !crate::maclook::list_box(p, outer, winui::FIELD()) {
+        winui::solid(p, outer, winui::FIELD_EDGE());
+        fill(
+            p,
+            o.x + 18.0,
+            o.y + 274.0,
+            o.x + 528.0,
+            o.y + 299.0 + body_h,
+            winui::FIELD(),
+        );
+    }
     // The shared table's header (columns.rs, #3000): its borders resize, a double-click fits a
     // column, the widths are kept under the table's id. `seps` are the dividers as they first
     // are; the last column ends at the scroll bar.
@@ -3121,13 +3201,22 @@ fn segment_bar(p: &egui::Painter, o: Pos2, item: &Item, segments: &[(u64, f64)])
         px(p, x, y, crate::theme::colors().segment_corner);
     }
     if let Some(total) = item.size.filter(|t| *t > 0) {
-        let (cols, marker) = (strip.cols, strip.marker());
+        let cols = strip.cols;
+        // The dark Mac look marks no starts where they would hide what is done (a stream's
+        // hundreds of pieces).
+        let marker = if mac::on() && segments.len() * 8 > cols {
+            0
+        } else {
+            strip.marker()
+        };
         for &(start, done) in segments {
             if let Some((a, b)) = segment_columns(start, done, total, cols, marker) {
                 strip.run(a, b, Part::Done);
             }
             let at = (start as f64 / total as f64 * cols as f64).floor() as usize;
-            strip.run(at, at + marker - 1, Part::Start);
+            if marker > 0 {
+                strip.run(at, at + marker - 1, Part::Start);
+            }
         }
     }
     strip.paint(p);
@@ -3297,16 +3386,18 @@ fn conn_status(status: &ConnStatus) -> String {
 /// The connections table (spec "Connections table"): N. · Downloaded · Info.
 fn connections(ui: &mut Ui, p: &egui::Painter, o: Pos2, snap: Option<&Snapshot>) {
     let outer = r(o, 17.0, 273.0, 513.0, 128.0);
-    winui::solid(p, outer, winui::FIELD_EDGE());
-    fill(
-        p,
-        o.x + 18.0,
-        o.y + 274.0,
-        o.x + 528.0,
-        o.y + 399.0,
-        // A list's background, or the theme's own for this table (Luna's greyish mauve).
-        connections_bg(),
-    );
+    if !crate::maclook::list_box(p, outer, connections_bg()) {
+        winui::solid(p, outer, winui::FIELD_EDGE());
+        fill(
+            p,
+            o.x + 18.0,
+            o.y + 274.0,
+            o.x + 528.0,
+            o.y + 399.0,
+            // A list's background, or the theme's own for this table (Luna's greyish mauve).
+            connections_bg(),
+        );
+    }
     // Listed by connection number, like IDM (the engine reports them in arrival order).
     let mut conns: Vec<_> = snap
         .map(|s| s.connections.iter().collect())

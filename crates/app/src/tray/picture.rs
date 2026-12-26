@@ -20,7 +20,7 @@ pub use crate::logo::at;
 #[cfg(any(test, target_os = "macos"))]
 use crate::logo::source;
 
-/// The menu bar icon at `px` px: its 44 px one from the monochrome template with the moustache
+/// The menu bar icon at `px` px: its 44 px one from the monochrome template with the tray
 /// cut out, which the logo in MDM's windows never uses.
 #[cfg(target_os = "macos")]
 pub fn at(px: u32) -> Result<crate::logo::Picture, String> {
@@ -127,10 +127,10 @@ mod tests {
         }
     }
 
-    /// Check that the resized menu bar template keeps its padding, hat and moustache cutout.
+    /// Check that the resized menu bar template keeps its padding, arrow and the gap above the tray.
     #[cfg(target_os = "macos")]
     #[test]
-    fn menu_bar_template_has_padding_and_a_moustache_cutout() {
+    fn menu_bar_template_has_padding_and_a_gap_over_the_tray() {
         let icon = at(fitting()).unwrap();
         // The 14 pt glyph sits in a 22 pt image with 4 pt of clear space above and below.
         let rows = icon.rgba.chunks_exact(icon.size as usize * 4);
@@ -138,10 +138,10 @@ mod tests {
         assert_eq!(visible.clone().position(|v| v), Some(8));
         assert_eq!(visible.rposition(|v| v), Some(35));
 
-        // Sample the hat and the moustache cutout along the centre of the 44 px template.
+        // Sample the arrow and the gap under it along the centre of the 44 px template.
         let alpha = |y: usize| icon.rgba[(y * 44 + 22) * 4 + 3];
         assert!(alpha(12) > 240);
-        assert!(alpha(26) < 80);
+        assert!(alpha(30) < 80);
     }
 
     /// The system's own size, a small one: on Windows what the taskbar draws (up to 64 px, 400 %).

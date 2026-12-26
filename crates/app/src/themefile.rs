@@ -438,6 +438,12 @@ pub fn builtin(id: &str, text: &str) -> Theme {
                         theme: palette::CLASSIC.clone(),
                         warnings: Vec::new(),
                     })
+                } else if base == "mac" {
+                    // The dark one of the pair.
+                    Ok(Loaded {
+                        theme: builtin("mac", include_str!("../assets/themes/mac.toml")),
+                        warnings: Vec::new(),
+                    })
                 } else {
                     Err(format!(
                         "{base}: a built-in theme inherits the classic look only"

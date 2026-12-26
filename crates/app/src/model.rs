@@ -3248,8 +3248,12 @@ fn bytes_text(n: f64) -> String {
     }
 }
 
-/// `200.000 MB` — the progress dialog uses three decimals (and KB below a kilobyte).
+/// `200.000 MB` — the progress dialog uses three decimals (and KB below a kilobyte); the Mac
+/// look two, as everywhere else (`200,000 MB` with a decimal comma reads as two hundred thousand).
 pub fn size3(b: u64) -> String {
+    if crate::maclook::on() {
+        return size(b);
+    }
     let v = b as f64;
     let k = 1024.0;
     let measure = measure(v, 3);
@@ -3356,18 +3360,20 @@ fn rate_in(bps: f64, bits: bool) -> String {
     if bits {
         return bits_text(bps, 3);
     }
-    let mb = shown(bps, 1024.0, 3) >= 1024.0;
+    // The Mac look: two decimals ([`size3`]).
+    let places = if crate::maclook::on() { 2 } else { 3 };
+    let mb = shown(bps, 1024.0, places) >= 1024.0;
     if !english() {
         return if mb {
-            unit(bps / (1024.0 * 1024.0), 3, "{n} MB/sec")
+            unit(bps / (1024.0 * 1024.0), places, "{n} MB/sec")
         } else {
-            unit(bps / 1024.0, 3, "{n} KB/sec")
+            unit(bps / 1024.0, places, "{n} KB/sec")
         };
     }
     if mb {
-        format!("{:.3} MB/sec", bps / (1024.0 * 1024.0)) // not translated: English path
+        format!("{:.places$} MB/sec", bps / (1024.0 * 1024.0)) // not translated: English path
     } else {
-        format!("{:.3} KB/sec", bps / 1024.0) // not translated: English path
+        format!("{:.places$} KB/sec", bps / 1024.0) // not translated: English path
     }
 }
 
@@ -5003,6 +5009,7 @@ mod limit_tests {
             // Downloads → Speed Limiter → Settings: its sentence and its second box's unit.
             ("dialogs.rs", "{kb} KBytes/sec"),
             ("dialogs.rs", "crate::i18n::t(\"KBytes/sec\")"),
+            ("macdialogs.rs", "crate::i18n::t(\"KBytes/sec\")"),
             // A progress window's Speed Limiter tab (download and upload boxes).
             ("progress.rs", "crate::i18n::t(\"KBytes/sec\")"),
             // Torrent settings' upload limit.

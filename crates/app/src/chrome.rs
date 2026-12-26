@@ -14,6 +14,32 @@ use crate::winui::{self, text_font, text_width_font};
 /// Height of our menu bar band incl. its #f0f0f0 bottom line (IDM: non-client y −20…−1).
 pub const MENU_H: f32 = 20.0;
 
+/// The menu bar's height in the look in use: the Mac look's has air round its titles, or is
+/// macOS's own, at the top of the screen ([`bar_in_window`]).
+pub fn menu_h() -> f32 {
+    if !bar_in_window() {
+        2.0
+    } else if crate::maclook::on() {
+        25.0
+    } else {
+        MENU_H
+    }
+}
+
+/// Whether the main window has a row of menu titles: not where they are in macOS's menu bar
+/// (macmenu.rs).
+pub fn bar_in_window() -> bool {
+    #[cfg(target_os = "macos")]
+    return !crate::macmenu::on();
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// A row of the Categories tree.
+fn tree_row() -> f32 {
+    if crate::maclook::on() { 24.0 } else { 16.0 }
+}
+
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
@@ -131,13 +157,20 @@ impl ShellIcons {
     /// out on screen already).
     pub fn paint_rect(ui: &Ui, painter: &egui::Painter, key: &IconKey, rc: Rect) {
         match key {
-            IconKey::Silk(name) => paint_silk(ui, painter, name, rc),
+            IconKey::Silk(name) => {
+                if !crate::maclook::icon(ui, painter, name, rc) {
+                    paint_silk(ui, painter, name, rc);
+                }
+            }
             IconKey::Themed(need, name) => {
                 if !crate::themeicons::paint(ui, painter, need, rc, true) {
                     paint_silk(ui, painter, name, rc);
                 }
             }
             IconKey::Queue(mark) => {
+                if crate::maclook::icon(ui, painter, &mark.icon(), rc) {
+                    return;
+                }
                 winui::paint_icon(ui, painter, crate::icons::queue(*mark), rc);
             }
             IconKey::Ext(e) | IconKey::ExtLarge(e) => {
@@ -216,31 +249,31 @@ pub fn menu_bar(ui: &mut Ui, o: Pos2, width: f32, open: Option<usize>) -> Option
         o.x,
         o.y,
         o.x + width - 1.0,
-        o.y + MENU_H - 2.0,
+        o.y + menu_h() - 2.0,
         MENUBAR_BG(),
     );
     // The bar's last row (light: #f2f2f2; dark: the bar's own).
     fill(
         &p,
         o.x,
-        o.y + MENU_H - 2.0,
+        o.y + menu_h() - 2.0,
         o.x + width - 1.0,
-        o.y + MENU_H - 2.0,
+        o.y + menu_h() - 2.0,
         MENUBAR_BOTTOM(),
     );
     fill(
         &p,
         o.x,
-        o.y + MENU_H - 1.0,
+        o.y + menu_h() - 1.0,
         o.x + width - 1.0,
-        o.y + MENU_H - 1.0,
+        o.y + menu_h() - 1.0,
         MENUBAR_LINE(),
     );
     let mut hit = None;
     // For screen readers and UI Automation (#113): a menu bar whose titles are menu items that
     // open their menus (Click, as with the mouse).
     let bar = ui.interact(
-        winui::rect(Rect::from_min_size(o, vec2(width, MENU_H))),
+        winui::rect(Rect::from_min_size(o, vec2(width, menu_h()))),
         egui::Id::unique("menubar-node"),
         egui::Sense::hover(),
     );
@@ -254,7 +287,7 @@ pub fn menu_bar(ui: &mut Ui, o: Pos2, width: f32, open: Option<usize>) -> Option
     let released = ui.input(|x| x.pointer.any_released());
     for (i, (label, x, w, tx)) in menus(&p).iter().enumerate() {
         // From the leading edge: the first menu at the right in RTL.
-        let rc = winui::rect(Rect::from_min_size(o + vec2(*x, 0.0), vec2(*w, MENU_H)));
+        let rc = winui::rect(Rect::from_min_size(o + vec2(*x, 0.0), vec2(*w, menu_h())));
         let resp = titles_ui.interact(rc, menubar_title_id(i), winui::pointer_only());
         // Its name carries the key that opens it ("Ver Alt+V", each language's own letter): the
         // Windows adapter does not pass AccessKit's access key on to UI Automation, so a reader
@@ -269,7 +302,15 @@ pub fn menu_bar(ui: &mut Ui, o: Pos2, width: f32, open: Option<usize>) -> Option
             n.set_has_popup(egui::accesskit::HasPopup::Menu);
             n.set_expanded(open == Some(i));
         });
-        if open == Some(i) {
+        let mac = crate::maclook::on();
+        if mac {
+            let pill = rc.shrink2(vec2(0.5, 2.5));
+            if open == Some(i) {
+                p.rect_filled(pill, 5.0, MENUBAR_OPEN());
+            } else if open.is_none() && resp.hovered() {
+                p.rect_filled(pill, 5.0, MENUBAR_HOT());
+            }
+        } else if open == Some(i) {
             p.rect_filled(rc, 0.0, MENUBAR_OPEN());
         } else if open.is_none() && resp.hovered() {
             let hot = Rect::from_min_max(rc.min + vec2(0.0, 1.0), rc.max - vec2(0.0, 1.0));
@@ -278,13 +319,14 @@ pub fn menu_bar(ui: &mut Ui, o: Pos2, width: f32, open: Option<usize>) -> Option
         // The title without its "&", its access letter underlined (each language marks its
         // own: French Tâches and Téléchargements both had T).
         let (shown, letter) = plain(label);
-        let drawn = text_font(&p, winui::segoe(), o.x + tx, o.y + 13.0, &shown, TEXT());
+        let base = o.y + if mac { 16.0 } else { 13.0 };
+        let drawn = text_font(&p, winui::segoe(), o.x + tx, base, &shown, TEXT());
         // Dark mode always underlines mnemonics (1 px under the letter's advance); light mode
         // follows the Windows rule: once the keyboard is in use (`cues`).
         if cues(ui.ctx()) {
             let (x0, x1) =
                 winui::char_span(&p, &winui::segoe(), &shown, letter.unwrap_or(0), drawn);
-            fill(&p, x0, o.y + 15.0, x1, o.y + 15.0, TEXT());
+            fill(&p, x0, base + 2.0, x1, base + 2.0, TEXT());
         }
         // A screen reader or UI Automation opens a title's menu with Expand (or Click) and
         // shuts it with Collapse.
@@ -319,7 +361,7 @@ pub fn menubar_title_id(i: usize) -> egui::Id {
 /// `o`: the first menu at the right in RTL.
 pub fn menubar_title_at(p: &egui::Painter, o: Pos2, pos: Pos2) -> Option<usize> {
     menus(p).iter().position(|(_, x, w, _)| {
-        winui::rect(Rect::from_min_size(o + vec2(*x, 0.0), vec2(*w, MENU_H))).contains(pos)
+        winui::rect(Rect::from_min_size(o + vec2(*x, 0.0), vec2(*w, menu_h()))).contains(pos)
     })
 }
 
@@ -479,7 +521,7 @@ pub fn access_key(label: &str) -> Option<String> {
 }
 
 /// The menu bar's titles, in English (their translations: context "menubar").
-#[cfg(test)]
+#[cfg(any(test, target_os = "macos"))]
 pub fn bar_titles() -> Vec<&'static str> {
     MENUS.iter().map(|m| m.0).collect()
 }
@@ -1416,6 +1458,12 @@ fn popup_all<C: Clone>(
     // On a phone, from a page drawn smaller to fit (phone::fitted): where that is on the screen.
     let pos = crate::app::phone::to_screen(ctx, pos);
     let sub_key = egui::Id::unique(("popup-sub", id));
+    #[cfg(target_os = "macos")]
+    if kind != MenuKind::List && crate::macmenu::on() {
+        let window = ctx.input(|i| i.viewport().inner_rect);
+        let at = window.map_or(Pos2::ZERO, |r| r.min) + pos.to_vec2();
+        return crate::macmenu::popup(ctx, sub_key, at, entries, hint);
+    }
     // The menu windows drawn this pass, kept fresh each pass for [`hide_menu_windows`]: only
     // windows that are still there are ever hidden by it.
     ctx.data_mut(|d| d.remove::<Vec<egui::ViewportId>>(menu_windows_key()));
@@ -1694,10 +1742,15 @@ pub fn open_sub_at(ctx: &egui::Context, id: &str, i: usize) {
 pub fn popup_surface(p: &egui::Painter, rc: egui::Rect) {
     let radius = crate::theme::metrics().flyout_radius;
     p.rect_filled(rc, radius, POPUP_BG());
+    let line = if crate::maclook::on() {
+        crate::maclook::hairline(p)
+    } else {
+        1.0
+    };
     p.rect_stroke(
         rc,
         radius,
-        egui::Stroke::new(1.0, POPUP_BORDER()),
+        egui::Stroke::new(line, POPUP_BORDER()),
         egui::StrokeKind::Inside,
     );
 }
@@ -1952,11 +2005,19 @@ pub fn floating_frame(p: &egui::Painter, rect: Rect, over: bool) {
     } else {
         (winui::BG(), crate::theme::colors().drop_edge)
     };
-    p.rect_filled(rect, 0.0, fill);
+    let (radius, line) = if crate::maclook::on() {
+        (
+            crate::theme::metrics().flyout_radius,
+            crate::maclook::hairline(p),
+        )
+    } else {
+        (0.0, 1.0)
+    };
+    p.rect_filled(rect, radius, fill);
     p.rect_stroke(
         rect,
-        0.0,
-        egui::Stroke::new(1.0, edge),
+        radius,
+        egui::Stroke::new(line, edge),
         egui::StrokeKind::Inside,
     );
 }
@@ -2524,14 +2585,18 @@ fn popup_level_in<C: Clone>(
         let _surface = winui::Surface::enter(o.x, o.x + w);
         let rtl = winui::rtl();
         // Body; Windows 11 rounds the window and draws the border and shadow (style_popup).
-        fill(
-            &painter,
-            o.x,
-            o.y,
-            o.x + w - 1.0,
-            o.y + size.y - 1.0,
-            POPUP_BG(),
-        );
+        if crate::maclook::on() {
+            popup_surface(&painter, view);
+        } else {
+            fill(
+                &painter,
+                o.x,
+                o.y,
+                o.x + w - 1.0,
+                o.y + size.y - 1.0,
+                POPUP_BG(),
+            );
+        }
         let (rows, bar) = level_columns(view, inset, scrolls);
         // Whether a release chooses the row under it. A list opens as the press on its box is
         // released, and may cover the box: that release is not the list's.
@@ -2648,7 +2713,7 @@ fn popup_level_in<C: Clone>(
                     crate::theme::metrics().menu_item_radius,
                     POPUP_HOVER(),
                 );
-            } else {
+            } else if !crate::maclook::on() {
                 // Spec: an item's normal background is one level lighter than the padding.
                 fill(
                     &painter,
@@ -2770,12 +2835,18 @@ fn popup_level_in<C: Clone>(
                     o.x + w - 24.0,
                     y + 14.0,
                     &key_label(k),
-                    TEXT_DISABLED_MENU(),
+                    if enabled && crate::maclook::on() {
+                        winui::MUTED()
+                    } else {
+                        TEXT_DISABLED_MENU()
+                    },
                 );
             }
             // Underlined mnemonics: always in dark mode, once the keyboard is in use in light.
+            // (The Mac look: none, as macOS's menus have none.)
             if let Some(m) = mn
                 && cues(ctx)
+                && !crate::maclook::on()
             {
                 let (x0, x1) = winui::char_span(&painter, &label_font, t_visual, m, drawn);
                 fill(&painter, x0, y + 16.0, x1, y + 16.0, color);
@@ -2799,6 +2870,9 @@ fn popup_level_in<C: Clone>(
                         glyph
                     },
                 );
+            } else if checked && crate::maclook::on() {
+                let at = Rect::from_min_size(pos2(gx(o.x + 10.5), y + 5.0), vec2(12.0, 12.0));
+                crate::maclook::tick(&painter, at, glyph);
             } else if checked && matches!(e, MenuEntry::Radio(..)) {
                 // Measured 4×4 bullet at rel x 15..18, slot rows 9..12 (ink over #2c).
                 const BULLET: [[u8; 4]; 4] = [
@@ -2968,7 +3042,14 @@ pub enum ToolbarEvent {
 /// Paint the etch (y 20, 21) and the toolbar band (y 22–91).
 /// Client y where the panes (Categories, list) start: below the toolbar band, in both modes.
 pub fn pane_top() -> f32 {
-    70.0
+    if !bar_in_window() {
+        // Its buttons are in the title bar (macmenu.rs `toolbar`).
+        0.0
+    } else if crate::maclook::on() {
+        56.0
+    } else {
+        70.0
+    }
 }
 
 /// The main toolbar: `buttons` (icon, English label, enabled), `toggle` a toggle button at its
@@ -2995,8 +3076,11 @@ pub fn toolbar(
         .chain(toggle.map(|(i, l, on)| (i, l, true, Some(on))))
         .collect();
     let p = ui.painter().clone();
-    let top = o.y + MENU_H;
+    let top = o.y + menu_h();
     let c = crate::theme::colors();
+    let mac = crate::maclook::on();
+    // Where a drop-down button's menu opens.
+    let drop_y = o.y + menu_h() + if mac { 52.0 } else { 65.0 };
     fill(&p, o.x, top, o.x + width - 1.0, top, c.toolbar_line);
     fill(
         &p,
@@ -3008,10 +3092,24 @@ pub fn toolbar(
     );
     // Both modes (light-main.md; dark changes only colours): Tahoma labels, 66 px buttons, a
     // 68 px band.
-    let (font, base_w, band_h) = (winui::tahoma(), 66.0f32, 68.0);
+    let (font, base_w, band_h) = if mac {
+        (crate::maclook::small_font(false), 50.0f32, 54.0)
+    } else {
+        (winui::tahoma(), 66.0f32, 68.0)
+    };
+    // What a button lights under the pointer.
+    let lit_h = if mac { 50.0 } else { 65.0 };
+    // A drop-down's arrow: a part of its own after the button, or in the Mac look right beside
+    // the icon, so it can't be taken for a button by itself.
+    let drop_w = if mac { 0.0 } else { 15.0 };
     let band = Rect::from_min_size(pos2(o.x, top + 2.0), vec2(width, band_h));
-    p.rect_filled(band, 0.0, WINDOW_BG());
-    let mut x = o.x;
+    if !mac {
+        p.rect_filled(band, 0.0, WINDOW_BG());
+    }
+    // The Mac look: the first button's tint starts with the rows of the pane under it, and the
+    // toggle's ends with the card under it, not on the window's edges.
+    let (lead, trail) = if mac { (9.0, 6.5) } else { (0.0, 0.0) };
+    let mut x = o.x + lead;
     let mut event = None;
     let is_dropdown =
         |icon: &Icon| matches!(icon, Icon::StartQueue | Icon::StopQueue | Icon::AddTorrent);
@@ -3021,10 +3119,10 @@ pub fn toolbar(
         .iter()
         .map(|(icon, label, ..)| {
             let ext = text_width_font(&p, font.clone(), crate::i18n::tc("toolbar", label)).round();
-            (ext, if is_dropdown(icon) { 15.0 } else { 0.0 })
+            (ext, if is_dropdown(icon) { drop_w } else { 0.0 })
         })
         .collect();
-    let cap = label_cap(&natural, base_w, width);
+    let cap = label_cap(&natural, base_w, width - lead - trail);
     // For screen readers (#1190: the buttons weren't there at all): a toolbar, named as View's
     // menu item names it, its buttons inside it.
     let bar = ui.interact(
@@ -3061,13 +3159,11 @@ pub fn toolbar(
         } else {
             full.to_owned()
         };
-        let label = &shown;
-        let ext = text_width_font(&p, font.clone(), label).round();
-        let total = bw + if dropdown { 15.0 } else { 0.0 };
+        let total = bw + if dropdown { drop_w } else { 0.0 };
         // The toggle at the band's trailing end, as Explorer's pane buttons are; right after the
         // last button when there is no room for that.
         if on.is_some() {
-            x = x.max(o.x + width - total);
+            x = x.max(o.x + width - trail - total);
         }
         lefts.push(x);
         // Laid out in English from the leading edge; each part made where it is on screen (the
@@ -3077,7 +3173,16 @@ pub fn toolbar(
             vec2(total, band_h),
         ));
         let resp = bar_ui.interact(rc, egui::Id::unique(("tb", i)), winui::pointer_only());
-        let resp = if cut { resp.on_hover_text(full) } else { resp };
+        let whole = if mac {
+            crate::maclook::tool_name(label)
+        } else {
+            full.to_owned()
+        };
+        let resp = if cut || whole != full {
+            resp.on_hover_text(whole)
+        } else {
+            resp
+        };
         // A button named as its whole label, greyed or not; a drop-down's arrow is its Expand
         // (its menu); a screen reader can move its focus to it (the toolbar takes the keys).
         winui::expose(&resp, egui::Role::Button, full, *enabled, None);
@@ -3098,18 +3203,25 @@ pub fn toolbar(
                 n.set_expanded(false);
             });
             if ui.input(|inp| inp.has_accesskit_action_request(resp.id, Action::Expand)) {
-                event = Some(ToolbarEvent::Drop(i, pos2(winui::mx(x), o.y + 85.0)));
+                event = Some(ToolbarEvent::Drop(i, pos2(winui::mx(x), drop_y)));
             }
         }
         if winui::focus_target(ui.ctx(), resp.id) {
             event = Some(ToolbarEvent::Keys(i));
         }
-        let past_button = |q: Pos2| winui::mx(q.x) >= x + bw;
+        let past_button = |q: Pos2| {
+            if mac {
+                winui::mx(q.x) >= x + bw / 2.0 + 11.0 && q.y < top + 30.0
+            } else {
+                winui::mx(q.x) >= x + bw
+            }
+        };
         // The toggle while on: pushed in, as a checked toolbar button is (a hover lights it as
         // any button's, below).
         if *on == Some(true) && !resp.hovered() {
-            let rc = winui::rect(Rect::from_min_size(pos2(x, band.top()), vec2(bw, 65.0)));
-            p.rect_filled(rc, 0.0, c.toolbar_pressed);
+            let rc = winui::rect(Rect::from_min_size(pos2(x, band.top()), vec2(bw, lit_h)));
+            let rc = if mac { rc.shrink(1.0) } else { rc };
+            p.rect_filled(rc, if mac { 7.0 } else { 0.0 }, c.toolbar_pressed);
             p.rect_stroke(
                 rc,
                 0.0,
@@ -3125,7 +3237,7 @@ pub fn toolbar(
             // band. Beyond IDM (which lights only the button part, user
             // request 2026-10-29): a drop-down is a split button — the part under the pointer is
             // lit (pressed while the mouse is down), the other part faintly, a 1 px divider between.
-            let h = 65.0;
+            let h = lit_h;
             let (hot_c, faint_c, down_c, edge_c, border_c) = (
                 c.toolbar_hot,
                 c.toolbar_hot_faint,
@@ -3147,6 +3259,10 @@ pub fn toolbar(
                     (true, false) => hot_c,
                     (false, _) => faint_c,
                 };
+                if mac {
+                    p.rect_filled(r.shrink2(vec2(1.0, 1.0)), 7.0, c);
+                    return;
+                }
                 p.rect_filled(r, 0.0, c);
                 // None in the dark look (a transparent border isn't drawn).
                 p.rect_stroke(
@@ -3157,7 +3273,13 @@ pub fn toolbar(
                 );
             };
             lit(main, !on_arrow);
-            if dropdown {
+            if mac && on_arrow {
+                let head = Rect::from_min_max(
+                    pos2(x + bw / 2.0 + 10.0, top + 7.0),
+                    pos2(x + bw / 2.0 + 25.0, top + 29.0),
+                );
+                lit(winui::rect(head), true);
+            } else if dropdown && !mac {
                 lit(arrow, on_arrow);
                 // The divider: the parts' shared edge, one line.
                 winui::fill_l(
@@ -3176,32 +3298,43 @@ pub fn toolbar(
             vec2(32.0, 32.0),
         )
         .translate(vec2(0.0, 0.0));
-        let icon_rect = Rect::from_center_size(pos2(cx, top + 25.5), icon_rect.size());
+        let icon_rect = if mac {
+            Rect::from_center_size(pos2(cx, top + 18.0), vec2(19.2, 19.2))
+        } else {
+            Rect::from_center_size(pos2(cx, top + 25.5), icon_rect.size())
+        };
         // Placed, not mirrored: an icon keeps its look.
-        icon.image_at(*enabled, 32.0 * ui.pixels_per_point())
+        icon.image_at(*enabled, icon_rect.width() * ui.pixels_per_point())
             .paint_at(ui, winui::rect(icon_rect));
         // Label: x = btn.x + floor((w − ext)/2), +1 for drop-downs, last ink row 58. Every label
         // on one line (IDM draws the drop-downs' 1 px lower: in one row it read as a mistake).
+        let ext = text_width_font(&p, font.clone(), &shown).round();
         let mut lx = x + ((bw - ext) / 2.0).floor();
-        if dropdown {
+        if dropdown && !mac {
             lx += 1.0;
         }
-        let ly = top + 58.0;
         text_font(
             &p,
             font.clone(),
             lx,
-            ly,
-            label,
-            if *enabled { TEXT() } else { TB_DISABLED() },
+            top + if mac { 42.0 } else { 58.0 },
+            &shown,
+            match (*enabled, mac) {
+                (false, _) => TB_DISABLED(),
+                (true, true) => crate::maclook::list_ink(true),
+                (true, false) => TEXT(),
+            },
         );
         if dropdown {
-            let ax = x + bw + 4.0;
-            let ay = top + 31.0;
+            let (ax, ay) = if mac {
+                (x + bw / 2.0 + 14.0, top + 16.5)
+            } else {
+                (x + bw + 4.0, top + 31.0)
+            };
             // The split's divider at rest (user choice 2026-10-29, "B"): a classic etched
             // toolbar separator — a shadow line and a highlight beside it — 24 px tall, centred
             // on the arrow; the hover draws the full divider instead.
-            if !(*enabled && resp.hovered()) {
+            if !mac && !(*enabled && resp.hovered()) {
                 let (shadow, light) = (c.toolbar_split_shadow, c.toolbar_split_light);
                 let (y0, y1) = (ay - 10.0, ay + 13.0);
                 winui::fill_l(&p, x + bw - 1.0, y0, x + bw - 1.0, y1, shadow);
@@ -3221,7 +3354,7 @@ pub fn toolbar(
             // The drop-down menu's top-left is the button's left edge at client y 85; in RTL its
             // top-right at the button's right edge.
             event = Some(if on_arrow {
-                ToolbarEvent::Drop(i, pos2(winui::mx(x), o.y + 85.0))
+                ToolbarEvent::Drop(i, pos2(winui::mx(x), drop_y))
             } else {
                 ToolbarEvent::Click(i)
             });
@@ -3231,7 +3364,7 @@ pub fn toolbar(
         // use (winui::focus_ring).
         if keys == Some(i) {
             winui::keys_with(ui.ctx(), resp.id);
-            let square = Rect::from_min_size(pos2(x, band.top()), vec2(total, 65.0));
+            let square = Rect::from_min_size(pos2(x, band.top()), vec2(total, lit_h));
             winui::focus_ring(&p, winui::rect(square.shrink(3.0)));
         }
         x += total;
@@ -3241,7 +3374,7 @@ pub fn toolbar(
     {
         let enabled = all.get(k).is_some_and(|b| b.2);
         let dropdown = all.get(k).is_some_and(|b| is_dropdown(&b.0));
-        let at = pos2(winui::mx(lefts.get(k).copied().unwrap_or(o.x)), o.y + 85.0);
+        let at = pos2(winui::mx(lefts.get(k).copied().unwrap_or(o.x)), drop_y);
         event = ui.input_mut(|i| toolbar_keys(i, k, all.len(), enabled, dropdown, at));
     }
     event
@@ -3386,6 +3519,9 @@ pub fn side_pane(
     key: &str,
 ) -> bool {
     let p = ui.painter();
+    if crate::maclook::on() {
+        return crate::maclook::side_pane(ui, left, right, top, bottom, caption, key);
+    }
     let frame = winui::rect(Rect::from_min_max(pos2(left, top), pos2(right, bottom)));
     p.rect_stroke(
         frame,
@@ -3441,27 +3577,44 @@ pub fn categories(
     mut drop: Option<&mut TreeDrop<'_>>,
 ) -> Option<TreeEvent> {
     let p = ui.painter().clone();
-    let y0 = o.y + pane_top() + MENU_H; // frame top
+    let y0 = o.y + pane_top() + menu_h(); // frame top
     // i18n: title of the side pane that lists the categories
     let caption = crate::i18n::t("Categories");
     let mut event = None;
-    if side_pane(
-        ui,
-        o.x + 6.0,
-        right,
-        y0,
-        bottom - 5.0,
-        caption,
-        "categories",
-    ) {
+    let mac = crate::maclook::on();
+    // The Mac look's sidebar starts with its rows, which have headings of their own.
+    if !mac
+        && side_pane(
+            ui,
+            o.x + 6.0,
+            right,
+            y0,
+            bottom - 5.0,
+            caption,
+            "categories",
+        )
+    {
         event = Some(TreeEvent::Close);
     }
-    let tree = Rect::from_min_max(pos2(o.x + 8.0, y0 + 18.0), pos2(right - 3.0, bottom - 9.0));
+    let row_h = tree_row();
+    let tree = Rect::from_min_max(
+        pos2(o.x + 8.0, y0 + if mac { 0.0 } else { 18.0 }),
+        pos2(right - 3.0, bottom - 9.0),
+    );
     p.rect_filled(winui::rect(tree), 0.0, TREE_BG());
 
     // Scroll bars (notes/ui-spec/scrollbars.md "Categories tree"): by rows vertically, by
     // pixels horizontally; each shows when the content overflows (Win32 rule).
-    let content_h = rows.len() as f32 * 16.0;
+    // The Mac look's headings stand off from the rows above them.
+    let gap = |r: &TreeRow<'_>| {
+        if mac && r.expander.is_some() {
+            crate::maclook::HEADING_GAP
+        } else {
+            0.0
+        }
+    };
+    let gaps: f32 = rows.iter().map(gap).sum();
+    let content_h = rows.len() as f32 * row_h + gaps;
     let content_w = rows
         .iter()
         .map(|r| {
@@ -3476,15 +3629,24 @@ pub fn categories(
         })
         .fold(0.0, f32::max)
         .ceil();
+    // The Mac look cuts a long name instead (whole on hover).
+    let content_w = if mac { 0.0 } else { content_w };
     let (mut need_v, mut need_h) = (false, false);
     for _ in 0..2 {
         need_h = content_w > tree.width() - if need_v { scrollbar::THICK } else { 0.0 };
         need_v = content_h > tree.height() - if need_h { scrollbar::THICK } else { 0.0 };
     }
+    // The dark Mac look's bar lies in the margin beside the rows, against the pane's end.
+    let beside = crate::maclook::dark();
     let area = Rect::from_min_max(
         tree.min,
         pos2(
-            tree.right() - if need_v { scrollbar::THICK } else { 0.0 },
+            tree.right()
+                - if need_v && !beside {
+                    scrollbar::THICK
+                } else {
+                    0.0
+                },
             tree.bottom() - if need_h { scrollbar::THICK } else { 0.0 },
         ),
     );
@@ -3493,9 +3655,9 @@ pub fn categories(
         .ctx()
         .data(|d| d.get_temp::<(f32, f32)>(scroll_id))
         .unwrap_or_default();
-    let page_rows = (area.height() / 16.0).floor().max(1.0);
+    let page_rows = ((area.height() - gaps) / row_h).floor().max(1.0);
     if ui.rect_contains_pointer(winui::rect(tree)) {
-        vpos += winui::wheel_rows(ui, 16.0, page_rows);
+        vpos += winui::wheel_rows(ui, row_h, page_rows);
         hpos -= ui.input(|i| i.smooth_scroll_delta.x);
     }
     // A node newly chosen (the keys, a screen reader) out of view is brought into it: a screen
@@ -3518,7 +3680,10 @@ pub fn categories(
     // Everything below is laid out from a horizontally scrolled origin.
     let o = pos2(o.x - hpos, o.y);
     let tp = p.with_clip_rect(winui::rect(area));
-    let row_top = |k: usize| area.top() + 16.0 * (k as f32 - first_row);
+    let row_top = |k: usize| {
+        let above: f32 = rows[..=k].iter().skip(first_row as usize).map(gap).sum();
+        area.top() + row_h * (k as f32 - first_row) + above
+    };
     // Blank space (registered first, so the rows sit above it): the selected node's menu, at
     // the pointer (IDM places it beside the node; user decision: at the pointer).
     let blank = ui.interact(
@@ -3556,7 +3721,7 @@ pub fn categories(
 
     // Connector dots (#6d6d6d, every other pixel), painted first; expander boxes cover them.
     let roots: Vec<usize> = (0..rows.len()).filter(|&k| rows[k].level == 0).collect();
-    if let (Some(&first), Some(&last)) = (roots.first(), roots.last()) {
+    if !mac && let (Some(&first), Some(&last)) = (roots.first(), roots.last()) {
         let mut y = row_top(first);
         while y <= row_top(last) + 8.0 {
             if (y - tree.top()) as i32 % 2 == 0 {
@@ -3573,7 +3738,7 @@ pub fn categories(
         }
     }
     for (k, r) in rows.iter().enumerate() {
-        if r.level == 1 {
+        if r.level == 1 && !mac {
             let mut x = o.x + 38.0;
             while x <= o.x + 48.0 {
                 winui::px_l(&tp, x, row_top(k) + 8.0, TREE_LINES());
@@ -3596,6 +3761,15 @@ pub fn categories(
         }
     }
 
+    if mac {
+        let chosen = rows.iter().position(|r| r.selected && r.expander.is_none());
+        let chosen = chosen.map(|k| {
+            let row = Rect::from_min_size(pos2(area.left(), row_top(k)), vec2(area.width(), row_h));
+            (winui::rect(row), &*rows[k].label)
+        });
+        let tp = tp.with_clip_rect(winui::rect(area).intersect(tp.clip_rect()));
+        crate::maclook::tree_pill(ui, &tp, chosen);
+    }
     for (k, r) in rows.iter().enumerate() {
         let top = row_top(k);
         // Rows outside the viewport (icons are not clipped by `tp`).
@@ -3606,7 +3780,7 @@ pub fn categories(
         let text_x = o.x + if r.level == 0 { 51.0 } else { 70.0 };
         let ext = text_width_font(&p, winui::tahoma(), crate::i18n::t(&r.label));
         let row = winui::rect(
-            Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), 16.0)).intersect(area),
+            Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), row_h)).intersect(area),
         );
         // Downloads dragged over this row: it is the drop target when it takes them.
         let target = drop.as_deref_mut().is_some_and(|d| {
@@ -3618,81 +3792,91 @@ pub fn categories(
             }
             under && (d.takes)(k)
         });
-        if target {
-            winui::fill_l(
-                &tp,
-                text_x - 2.0,
-                top,
-                text_x + ext + 1.0,
-                top + 15.0,
-                crate::theme::colors().selection,
-            );
-        } else if r.selected {
-            // The inactive selection grey behind the label, in both modes (#f0f0f0 on the white
-            // tree could not be seen).
-            winui::fill_l(
-                &tp,
-                text_x - 2.0,
-                top,
-                text_x + ext + 1.0,
-                top + 15.0,
-                winui::SELECTED_INACTIVE(),
-            );
-        }
-        if let Some(open) = r.expander {
-            if crate::theme::colors().tree_chevrons {
-                winui::fill_l(&tp, o.x + 11.0, top, o.x + 26.0, top + 15.0, TREE_BG());
-                chevron(&tp, o.x, top, open, r.selected);
-            } else {
-                // Classic box; nothing opaque around it, so connectors run up to it.
-                expander_box(&tp, o.x, top, open);
-            }
-        }
-        // Icons placed, not mirrored.
-        icons.paint_in(ui, &tp, r.icon.clone(), pos2(icon_x, top));
-        if let Some(name) = r.badge {
-            let rc = winui::rect(Rect::from_min_size(
-                pos2(icon_x + 7.0, top + 7.0),
-                vec2(9.0, 9.0),
+        if mac {
+            // Whole, cut by the pane's end where it is: its texts keep their line.
+            let whole = winui::rect(Rect::from_min_size(
+                pos2(area.left(), top),
+                vec2(area.width(), row_h),
             ));
-            // The check badge from the theme's icon set, where it has one.
-            let themed =
-                name == "tick" && crate::themeicons::paint(ui, &tp, "misc-emblem-ok", rc, true);
-            if !themed {
-                paint_silk(ui, &tp, name, rc);
-            }
-        }
-        text_font(
-            &tp,
-            winui::tahoma(),
-            text_x,
-            top + 11.0,
-            crate::i18n::t(&r.label),
+            let tp = tp.with_clip_rect(row.intersect(tp.clip_rect()));
+            crate::maclook::tree_row(ui, &tp, whole, o.x, r, target, keys && r.selected);
+        } else {
             if target {
-                crate::theme::colors().selection_text
-            } else {
-                TEXT()
-            },
-        );
-        if keys && r.selected {
-            winui::focus_ring(
-                &tp,
-                winui::rect(Rect::from_min_max(
-                    pos2(text_x - 3.0, top),
-                    pos2(text_x + ext + 3.0, top + 16.0),
-                )),
-            );
-        }
-        if let Some(n) = r.count {
-            let count = count_text(n);
+                winui::fill_l(
+                    &tp,
+                    text_x - 2.0,
+                    top,
+                    text_x + ext + 1.0,
+                    top + 15.0,
+                    crate::theme::colors().selection,
+                );
+            } else if r.selected {
+                // The inactive selection grey behind the label, in both modes (#f0f0f0 on the white
+                // tree could not be seen).
+                winui::fill_l(
+                    &tp,
+                    text_x - 2.0,
+                    top,
+                    text_x + ext + 1.0,
+                    top + 15.0,
+                    winui::SELECTED_INACTIVE(),
+                );
+            }
+            if let Some(open) = r.expander {
+                if crate::theme::colors().tree_chevrons {
+                    winui::fill_l(&tp, o.x + 11.0, top, o.x + 26.0, top + 15.0, TREE_BG());
+                    chevron(&tp, o.x, top, open, r.selected);
+                } else {
+                    // Classic box; nothing opaque around it, so connectors run up to it.
+                    expander_box(&tp, o.x, top, open);
+                }
+            }
+            // Icons placed, not mirrored.
+            icons.paint_in(ui, &tp, r.icon.clone(), pos2(icon_x, top));
+            if let Some(name) = r.badge {
+                let rc = winui::rect(Rect::from_min_size(
+                    pos2(icon_x + 7.0, top + 7.0),
+                    vec2(9.0, 9.0),
+                ));
+                // The check badge from the theme's icon set, where it has one.
+                let themed =
+                    name == "tick" && crate::themeicons::paint(ui, &tp, "misc-emblem-ok", rc, true);
+                if !themed {
+                    paint_silk(ui, &tp, name, rc);
+                }
+            }
             text_font(
                 &tp,
                 winui::tahoma(),
-                text_x + ext + 5.0,
+                text_x,
                 top + 11.0,
-                &count,
-                winui::MUTED(),
+                crate::i18n::t(&r.label),
+                if target {
+                    crate::theme::colors().selection_text
+                } else {
+                    TEXT()
+                },
             );
+            if keys && r.selected {
+                winui::focus_ring(
+                    &tp,
+                    winui::rect(Rect::from_min_max(
+                        pos2(text_x - 3.0, top),
+                        pos2(text_x + ext + 3.0, top + 16.0),
+                    )),
+                );
+            }
+            if let Some(n) = r.count {
+                let count = count_text(n);
+                text_font(
+                    &tp,
+                    winui::tahoma(),
+                    text_x + ext + 5.0,
+                    top + 11.0,
+                    &count,
+                    winui::MUTED(),
+                );
+            }
         }
 
         let resp = rows_ui.interact(
@@ -3787,9 +3971,14 @@ pub fn categories(
 
     if need_v {
         // At the trailing edge: the left in RTL.
+        let (from, to) = if beside {
+            (tree.right() - 2.0, tree.right() - 2.0 + scrollbar::NARROW)
+        } else {
+            (area.right(), tree.right())
+        };
         let track = winui::rect(Rect::from_min_max(
-            pos2(area.right(), tree.top()),
-            pos2(tree.right(), area.bottom()),
+            pos2(from, tree.top()),
+            pos2(to, area.bottom()),
         ));
         let total = rows.len() as f32;
         if scrollbar::bar(
@@ -3920,56 +4109,20 @@ fn expander_box(p: &egui::Painter, ox: f32, top: f32, open: bool) {
     }
 }
 
-/// Explorer dark-theme chevrons, pixel for pixel (spec "Expander chevrons").
-fn chevron(p: &egui::Painter, ox: f32, top: f32, open: bool, bright: bool) {
-    const COLLAPSED: [[u8; 6]; 9] = [
-        [0xc9, 0x95, 0x23, 0x20, 0x20, 0x20],
-        [0x8d, 0xd9, 0x97, 0x23, 0x20, 0x20],
-        [0x21, 0x8d, 0xd9, 0x97, 0x23, 0x20],
-        [0x20, 0x21, 0x8d, 0xd9, 0x97, 0x22],
-        [0x20, 0x20, 0x22, 0xbb, 0xd9, 0x4a],
-        [0x20, 0x21, 0x8d, 0xd9, 0x8d, 0x21],
-        [0x21, 0x8d, 0xd9, 0x8d, 0x21, 0x20],
-        [0x8d, 0xd9, 0x8d, 0x21, 0x20, 0x20],
-        [0xc9, 0x8d, 0x21, 0x20, 0x20, 0x20],
-    ];
-    const EXPANDED: [[u8; 9]; 6] = [
-        [0xec, 0xad, 0x23, 0x20, 0x20, 0x20, 0x21, 0xa3, 0xec],
-        [0xa3, 0xff, 0xb0, 0x23, 0x20, 0x21, 0xa4, 0xff, 0xa3],
-        [0x21, 0xa4, 0xff, 0xa8, 0x22, 0xa4, 0xff, 0xa4, 0x21],
-        [0x20, 0x21, 0xa4, 0xff, 0xdb, 0xff, 0xa4, 0x21, 0x20],
-        [0x20, 0x20, 0x21, 0xa4, 0xff, 0xa4, 0x21, 0x20, 0x20],
-        [0x20, 0x20, 0x20, 0x21, 0x53, 0x21, 0x20, 0x20, 0x20],
-    ];
-    let _ = bright;
-    // Measured over the dark tree (#20) in white: coverage, so the theme's tree and ink show.
-    let (bg, ink) = (TREE_BG(), TREE_EXPANDER());
-    let grey = |v: u8| {
-        let a = (v as f32 - 32.0) / 223.0;
-        let mix = |b: u8, i: u8| (b as f32 + (i as f32 - b as f32) * a).round() as u8;
-        rgb(
-            mix(bg.r(), ink.r()),
-            mix(bg.g(), ink.g()),
-            mix(bg.b(), ink.b()),
-        )
-    };
-    if open {
-        for (dy, row) in EXPANDED.iter().enumerate() {
-            for (dx, v) in row.iter().enumerate() {
-                if *v != 0x20 {
-                    winui::px_l(p, ox + 14.0 + dx as f32, top + 5.0 + dy as f32, grey(*v));
-                }
-            }
-        }
+/// The tree's chevrons, drawn as lines, so they are sharp at every display scale (they were a
+/// 100 % screen's greys, each enlarged to a square). Placed as Explorer's: 9 points tall shut,
+/// 9 wide open.
+fn chevron(p: &egui::Painter, ox: f32, top: f32, open: bool, _bright: bool) {
+    let points = if open {
+        [(14.9, 6.2), (18.5, 9.8), (22.1, 6.2)]
     } else {
-        for (dy, row) in COLLAPSED.iter().enumerate() {
-            for (dx, v) in row.iter().enumerate() {
-                if *v != 0x20 {
-                    winui::px_l(p, ox + 16.0 + dx as f32, top + 4.0 + dy as f32, grey(*v));
-                }
-            }
-        }
-    }
+        [(16.9, 4.9), (20.5, 8.5), (16.9, 12.1)]
+    };
+    let at = |(x, y): (f32, f32)| winui::at(pos2(ox + x, top + y), 0.0);
+    p.add(egui::Shape::line(
+        points.map(at).to_vec(),
+        egui::Stroke::new(1.5, TREE_EXPANDER()),
+    ));
 }
 
 #[cfg(test)]
@@ -4079,6 +4232,48 @@ mod tests {
         assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
     }
 
+    /// #3521: a toolbar drop-down's arrow narrows on every row of the screen's pixels but one, not
+    /// in steps of a point enlarged; at 100 % it is 7, 5, 3 and 1 pixels wide.
+    #[test]
+    fn a_drop_down_arrow_uses_every_pixel_row() {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let mut defs = egui::FontDefinitions::default();
+        crate::winui::install_fonts(&mut defs, None);
+        ctx.set_fonts(defs);
+        // From a variable: the catalog's extractor takes a literal one as a text to translate.
+        let label = "Start Queue";
+        for scale in [1.0f32, 1.25, 1.5, 2.0, 2.25, 3.0] {
+            let buttons = [(crate::icons::Icon::StartQueue, label, true)];
+            let shapes = crate::pixels::shapes_at(&ctx, scale, |ui| {
+                super::toolbar(ui, Pos2::ZERO, 900.0, &buttons, None, None);
+            });
+            let mut rows = std::collections::BTreeMap::<i32, usize>::new();
+            for ((_, y), c) in crate::pixels::drawn(&shapes, scale) {
+                if c == super::TB_ARROW() {
+                    *rows.entry(y).or_default() += 1;
+                }
+            }
+            let widths: Vec<usize> = rows.into_values().collect();
+            assert_eq!(
+                widths.len(),
+                (4.0 * scale).round() as usize,
+                "{scale}: {widths:?}"
+            );
+            let same = widths.windows(2).filter(|w| w[0] == w[1]).count();
+            assert!(same <= 1, "{scale}: {widths:?}");
+            assert!(widths.is_sorted_by(|a, b| a >= b), "{scale}: {widths:?}");
+            assert_eq!(
+                widths[0],
+                (7.0 * scale).round() as usize,
+                "{scale}: {widths:?}"
+            );
+            if scale == 1.0 {
+                assert_eq!(widths, [7, 5, 3, 1]);
+            }
+        }
+    }
+
     /// A toolbar button takes the picture of its theme's set for the pixels it covers, not one
     /// enlarged: up to 150 %, where 32 points are the sets' largest, 48 pixels.
     #[test]
@@ -4122,48 +4317,6 @@ mod tests {
         }
         crate::theme::set_here(None);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    }
-
-    /// #3521: a toolbar drop-down's arrow narrows on every row of the screen's pixels but one, not
-    /// in steps of a point enlarged; at 100 % it is 7, 5, 3 and 1 pixels wide.
-    #[test]
-    fn a_drop_down_arrow_uses_every_pixel_row() {
-        let ctx = egui::Context::default();
-        egui_extras::install_image_loaders(&ctx);
-        let mut defs = egui::FontDefinitions::default();
-        crate::winui::install_fonts(&mut defs, None);
-        ctx.set_fonts(defs);
-        // From a variable: the catalog's extractor takes a literal one as a text to translate.
-        let label = "Start Queue";
-        for scale in [1.0f32, 1.25, 1.5, 2.0, 2.25, 3.0] {
-            let buttons = [(crate::icons::Icon::StartQueue, label, true)];
-            let shapes = crate::pixels::shapes_at(&ctx, scale, |ui| {
-                super::toolbar(ui, Pos2::ZERO, 900.0, &buttons, None, None);
-            });
-            let mut rows = std::collections::BTreeMap::<i32, usize>::new();
-            for ((_, y), c) in crate::pixels::drawn(&shapes, scale) {
-                if c == super::TB_ARROW() {
-                    *rows.entry(y).or_default() += 1;
-                }
-            }
-            let widths: Vec<usize> = rows.into_values().collect();
-            assert_eq!(
-                widths.len(),
-                (4.0 * scale).round() as usize,
-                "{scale}: {widths:?}"
-            );
-            let same = widths.windows(2).filter(|w| w[0] == w[1]).count();
-            assert!(same <= 1, "{scale}: {widths:?}");
-            assert!(widths.is_sorted_by(|a, b| a >= b), "{scale}: {widths:?}");
-            assert_eq!(
-                widths[0],
-                (7.0 * scale).round() as usize,
-                "{scale}: {widths:?}"
-            );
-            if scale == 1.0 {
-                assert_eq!(widths, [7, 5, 3, 1]);
-            }
-        }
     }
 
     /// Regression: Linux used to return no work area, leaving a menu below the screen.

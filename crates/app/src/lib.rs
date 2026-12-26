@@ -60,6 +60,14 @@ mod listbackup;
 mod listbench;
 mod logo;
 mod lookwatch;
+mod macicons;
+mod maclook;
+#[cfg(target_os = "macos")]
+mod macmenu;
+#[cfg(target_os = "macos")]
+mod macprofile;
+mod macsearch;
+mod mactray;
 mod metered;
 mod model;
 mod mover;
@@ -477,7 +485,14 @@ pub fn offscreen_at() -> [f32; 2] {
 /// A window's builder as [`offscreen`] wants it; unchanged otherwise. Dialogs open centred on
 /// the main window, so they are off the screens with it.
 pub fn quiet(builder: egui::ViewportBuilder) -> egui::ViewportBuilder {
-    if offscreen() {
+    // Pictures of a copy (`MDM_ON_TOP`): macOS draws no window that others cover.
+    let builder = if offscreen() && std::env::var_os("MDM_ON_TOP").is_some() {
+        builder.with_always_on_top()
+    } else {
+        builder
+    };
+    // A copy to try by hand (`MDM_NATIVE_MENUS`, macmenu.rs) takes the keyboard as MDM does.
+    if offscreen() && std::env::var_os("MDM_NATIVE_MENUS").is_none() {
         builder.with_active(false).with_taskbar(false)
     } else {
         builder
@@ -1127,6 +1142,10 @@ impl eframe::App for Shared {
         eframe::App::logic(&mut *self.0.borrow_mut(), ctx, frame);
         // macOS: the windows' AppKit state in the log when it changes (#3390).
         #[cfg(target_os = "macos")]
+        unix::macos_dress(maclook::on().then(|| theme::colors().window));
+        #[cfg(target_os = "macos")]
+        macmenu::frame(ctx);
+        #[cfg(target_os = "macos")]
         unix::macos_log_windows();
     }
 
@@ -1145,7 +1164,7 @@ impl eframe::App for Shared {
         // macOS: the main window while its title bar is a drawn look's (theme API step 9): the
         // same, the outside of its top corners left to what is under the window.
         #[cfg(target_os = "macos")]
-        if unix::macos_main_transparent() {
+        if unix::macos_main_transparent() || maclook::glass() {
             return [0.0; 4];
         }
         let _ = visuals;

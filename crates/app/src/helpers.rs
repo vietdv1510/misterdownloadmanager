@@ -1929,7 +1929,7 @@ impl Programs {
                         &[("runtime", &named(r))],
                     );
                     match &updates {
-                        Some(u) => format!("{own} · {u}"),
+                        Some(u) => format!("{own}{}{u}", crate::maclook::between()),
                         None => own,
                     }
                 }

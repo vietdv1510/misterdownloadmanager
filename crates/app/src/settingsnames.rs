@@ -17,6 +17,8 @@ pub enum Unit {
     Minutes,
     /// A percentage, written 125 for 125 %.
     Percent,
+    /// A percentage of the look's usual size (`crate::scale::usual`).
+    Size,
     /// A share ratio in hundredths: 200 is 2.00.
     Ratio,
     /// How many (connections, levels): the number is the value.
@@ -402,6 +404,23 @@ pub const NAMES: &[(&str, &str, How)] = &[
         How::Plain,
     ),
     (
+        "side_paper",
+        crate::i18n::mark("Sidebar follows wallpaper"),
+        How::Plain,
+    ),
+    (
+        "row_look",
+        crate::i18n::mark("Rows in the list"),
+        How::Words(
+            &[
+                ("0", crate::i18n::mark("Alternating colours")),
+                ("1", crate::i18n::mark("Faint lines")),
+                ("2", crate::i18n::mark("Plain")),
+            ],
+            false,
+        ),
+    ),
+    (
         "dark_mode_support",
         crate::i18n::mark("Dark Mode support"),
         How::Plain,
@@ -412,7 +431,7 @@ pub const NAMES: &[(&str, &str, How)] = &[
         "interface_size",
         // i18n: Import settings: View → Interface size, a percentage
         crate::i18n::mark("Interface size"),
-        How::Unit(Unit::Percent, None),
+        How::Unit(Unit::Size, None),
     ),
     (
         "interface_font",
@@ -1344,6 +1363,7 @@ fn in_unit(unit: Unit, n: u64) -> String {
         Unit::Hours => crate::i18n::tn(n, "{n} hour", "{n} hours").replace("{n}", &count),
         Unit::Minutes => crate::i18n::tn(n, "{n} minute", "{n} minutes").replace("{n}", &count),
         Unit::Percent => crate::i18n::percent(n as f64 / 100.0, 0),
+        Unit::Size => crate::i18n::percent(n as f64 / f64::from(crate::scale::usual()), 0),
         Unit::Ratio => crate::i18n::decimal(n as f64 / 100.0, 2),
         Unit::Count => count,
         Unit::Port => n.to_string(),

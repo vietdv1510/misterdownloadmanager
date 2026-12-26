@@ -1,0 +1,190 @@
+# Mac: this build's own look for macOS, light only. The window is one quiet grey from the title
+# bar down; what holds content (lists, text boxes, cards) is white; one blue for what is chosen,
+# running or the button to press; green is done, red is wrong. Its shapes are maclook.rs's.
+name = "Mac"
+inherits = "classic"
+icon-set = "mac"
+icons = "mono"
+
+[controls]
+caption = "system"
+field-focus = "ring"
+check = "fluent"
+button = "mac"
+progress = "bar"
+scroll = "overlay"
+header = "flat"
+focus = "ring"
+ui-font = "system"
+
+[sizes]
+radius = 5.5
+"radius.button" = 5.5
+"radius.part" = 4
+"radius.check" = 3.6
+"radius.flyout" = 10
+"radius.menu-item" = 5
+"radius.popup" = 7
+"radius.egui" = 5
+border = 1
+"focus-line" = 2
+"chevron.width" = 1.4
+# Drawn for View → Interface size at 125 %: the layout a little roomier than IDM's around text of
+# macOS's own size (12.5 and 13 points on screen).
+"font.dialog" = 10
+"font.dialog.bold" = 12
+"font.ui" = 10.5
+"font.ui.bold" = 10.5
+"font.title" = 14
+"font.small" = 9.8
+"font.body" = 10.2
+"font.heading" = 14
+"font.cjk" = 10
+"list.row" = 22
+"list.header" = 22
+"tooltip.margin-x" = 10
+
+[seeds]
+background = "#f5f5f6"
+surface = "#ffffff"
+header = "#ffffff"
+text = "#0c1014"
+accent = "#0a6be8"
+selection = "#d8e6fd"
+error = "#c8261c"
+warning = "#8a5a00"
+success = "#1b7a35"
+
+[colors]
+dark = false
+"focus-line-straight" = false
+"tree-chevrons" = true
+"access-keys-always" = false
+"text.muted" = "#5c636b"
+"text.disabled" = "#8d939a"
+link = "#0a5fd0"
+# The title bar, the menus' row, the toolbar and the categories are one surface, the window's: they
+# paint nothing of their own, only tints for the pointer.
+menubar = "#00000000"
+"menubar.bottom" = "#00000000"
+"menubar.line" = "#00000000"
+"menubar.hot" = "#0c101412"
+"menubar.open" = "#0c10141c"
+"toolbar.line" = "#00000000"
+"toolbar.line.light" = "#00000000"
+"toolbar.hot" = "#0c10140f"
+"toolbar.hot.faint" = "#0c101408"
+"toolbar.pressed" = "#0c10141c"
+"toolbar.hot.edge" = "#e9e9ec"
+"toolbar.hot.border" = "#00000000"
+"toolbar.split.shadow" = "#00000000"
+"toolbar.split.light" = "#00000000"
+"toolbar.arrow" = "#5c636b"
+"toolbar.text.disabled" = "#8d939a"
+"icon.disabled" = "#a7acb2"
+"icon.disabled.end" = "#a7acb2"
+# The categories.
+tree = "#00000000"
+"tree.lines" = "#00000000"
+"tree.expander" = "#7b828a"
+"tree.frame" = "#e2e2e6"
+"selection.text" = "#0c1014"
+"selection.muted" = "#4a525a"
+"selection.inactive" = "#0c101417"
+# The list: white, its rows apart by a hairline.
+list = "#ffffff"
+"list.frame" = "#e2e2e6"
+"list.grid" = "#efeff1"
+grid = "#efeff1"
+header = "#ffffff"
+"header.line" = "#e4e4e8"
+"header.sep" = "#e4e4e8"
+"header.sorted" = "#ffffff"
+"header.sort-arrow" = "#5c636b"
+"table.line" = "#efeff1"
+"row.pressed" = "#f0f0f2"
+"chip.web" = "#eceef1"
+"chip.torrent" = "#e6effc"
+"chip.text" = "#3b424a"
+"selection.focus" = "#00000000"
+"list.marquee" = "#0a6be81f"
+"list.marquee.border" = "#0a6be880"
+# Menus.
+menu = "#ffffff"
+"menu.item" = "#ffffff"
+"menu.hot" = "#ededf0"
+"menu.border" = "#d9d9de"
+"menu.sep" = "#e8e8eb"
+"menu.text" = "#0c1014"
+"menu.text.disabled" = "#8d939a"
+"menu.glyph" = "#0c1014"
+# Buttons and boxes.
+button = "#ffffff"
+"button.hot" = "#f7f7f8"
+"button.pressed" = "#ebebee"
+"button.border" = "#d0d1d6"
+"button.bottom" = "#d0d1d6"
+"button.text" = "#0c1014"
+"button.disabled" = "#f7f7f8"
+"button.disabled.border" = "#e2e2e6"
+"button.accent" = "#0a6be8"
+"button.accent.hot" = "#0961d2"
+"button.accent.pressed" = "#0854b8"
+"button.accent.bottom" = "#0a6be8"
+"button.accent.text" = "#ffffff"
+"button.accent.text.pressed" = "#ffffff"
+"button.default.border" = "#0a6be8"
+"button.default.bottom" = "#0a6be8"
+"combo.chevron" = "#5c636b"
+chevron = "#5c636b"
+"chevron.disabled" = "#b4b8bd"
+"field.border" = "#d0d1d6"
+"field.bottom" = "#d0d1d6"
+"field.disabled" = "#f3f3f4"
+"field.disabled.border" = "#e2e2e6"
+"field.readonly" = "#f7f7f8"
+"field.readonly.border" = "#e2e2e6"
+check = "#ffffff"
+"check.hot" = "#ffffff"
+"check.pressed" = "#ebebee"
+"check.border" = "#a9adb4"
+"check.border.hot" = "#7b828a"
+"check.border.pressed" = "#7b828a"
+"check.border.disabled" = "#dcdde1"
+"check.on" = "#0a6be8"
+"check.on.hot" = "#0961d2"
+"check.on.pressed" = "#0854b8"
+"check.on.disabled" = "#b9bdc3"
+"check.mark" = "#ffffff"
+"focus.ring" = "#0a6be859"
+# Tabs: a grey track, the chosen one white; their page a card.
+"tab.page" = "#ffffff"
+tab = "#e7e7eb"
+"tab.hot" = "#dedee3"
+"group.line" = "#e0e0e4"
+"etch.shadow" = "#e4e4e8"
+"etch.light" = "#00000000"
+"subtle.hot" = "#e9e9ec"
+"subtle.pressed" = "#dcdce0"
+"highlight.hot" = "#e9f1fd"
+"highlight.pressed" = "#d5e5fc"
+go = "#0a6be8"
+"go.edge" = "#0a6be8"
+"go.ink" = "#ffffff"
+# How far along.
+"progress.track" = "#e4e5e9"
+"progress.bar" = "#0a6be8"
+"progress.status" = "#0c1014"
+"meter.track" = "#e4e5e9"
+"meter.edge" = "#e4e5e9"
+"meter.fill" = "#0a6be8"
+"segments.missing" = "#e4e5e9"
+"segments.done" = "#0a6be8"
+"segments.start" = "#ffffff"
+"segments.border" = "#00000000"
+"segments.corner" = "#00000000"
+"scroll.track" = "#00000000"
+"scroll.corner" = "#00000000"
+"scroll.thumb" = "#c2c5ca"
+"scroll.thumb.hot" = "#9a9fa6"
+"scroll.thumb.pressed" = "#7b828a"

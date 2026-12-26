@@ -645,20 +645,8 @@ fn ink() -> Color32 {
     crate::theme::colors().menu_text
 }
 
-/// Nothing selected: what the pane is for, in the middle of its room. Returns where it ends.
-fn nothing(ui: &Ui, x0: f32, x1: f32, area: Rect) -> f32 {
-    let p = ui.painter();
-    // i18n: the preview pane (beside the download list) when no download is selected: its title
-    let title = crate::i18n::t("No download selected");
-    // i18n: the preview pane when no download is selected, under its title
-    let why = crate::i18n::t("Select a download to see its picture and details here.");
-    let room = x1 - x0;
-    let title_lines = winui::wrap_lines_font(p, winui::tahoma_bold(), title, room);
-    let why_lines = winui::wrap_lines_font(p, winui::tahoma(), why, room);
-    let block = 34.0 + 12.0 + LINE * (title_lines.len() + why_lines.len()) as f32 + 6.0;
-    let mut y = (area.center().y - block / 2.0).max(area.top() + PAD);
-    let cx = (x0 + x1) / 2.0;
-    // A picture frame in the muted ink, outlined as the list's own empty state draws its glyph.
+/// A picture frame in the muted ink, outlined as the list's own empty state draws its glyph.
+fn picture_frame(p: &egui::Painter, cx: f32, y: f32) {
     let ink = egui::Stroke::new(1.5, winui::MUTED());
     let frame = winui::rect(Rect::from_center_size(pos2(cx, y + 15.0), vec2(36.0, 28.0)));
     p.rect_stroke(frame, 3.0, ink, egui::StrokeKind::Inside);
@@ -679,6 +667,31 @@ fn nothing(ui: &Ui, x0: f32, x1: f32, area: Rect) -> f32 {
         let a = winui::rect(Rect::from_min_size(pos2(w[0].0, w[0].1), vec2(0.0, 0.0))).min;
         let b = winui::rect(Rect::from_min_size(pos2(w[1].0, w[1].1), vec2(0.0, 0.0))).min;
         p.line_segment([a, b], ink);
+    }
+}
+
+/// Nothing selected: what the pane is for, in the middle of its room. Returns where it ends.
+fn nothing(ui: &Ui, x0: f32, x1: f32, area: Rect) -> f32 {
+    let p = ui.painter();
+    // i18n: the preview pane (beside the download list) when no download is selected: its title
+    let title = crate::i18n::t("No download selected");
+    // i18n: the preview pane when no download is selected, under its title
+    let why = crate::i18n::t("Select a download to see its picture and details here.");
+    let room = x1 - x0;
+    let title_lines = winui::wrap_lines_font(p, winui::tahoma_bold(), title, room);
+    let why_lines = winui::wrap_lines_font(p, winui::tahoma(), why, room);
+    let block = 34.0 + 12.0 + LINE * (title_lines.len() + why_lines.len()) as f32 + 6.0;
+    let mut y = (area.center().y - block / 2.0).max(area.top() + PAD);
+    let cx = (x0 + x1) / 2.0;
+    if crate::maclook::on() {
+        winui::paint_icon(
+            ui,
+            p,
+            crate::icons::EmptyIcon::Picture.source(40, crate::maclook::list_ink(true)),
+            winui::rect(Rect::from_center_size(pos2(cx, y + 14.0), vec2(40.0, 40.0))),
+        );
+    } else {
+        picture_frame(p, cx, y);
     }
     y += 34.0 + 12.0;
     for l in &title_lines {

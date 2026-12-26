@@ -533,6 +533,9 @@ pub enum ButtonLook {
     Aero,
     /// Mac OS X: a gel face, round at the ends, the default button in the accent's gel.
     Aqua,
+    /// Today's macOS (maclook.rs): a white face with a hairline edge, the default button filled
+    /// with the accent. Every other control follows it.
+    Mac,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -639,6 +642,7 @@ impl Controls {
             ("button", "luna") => self.button = ButtonLook::Luna,
             ("button", "aero") => self.button = ButtonLook::Aero,
             ("button", "aqua") => self.button = ButtonLook::Aqua,
+            ("button", "mac") => self.button = ButtonLook::Mac,
             ("progress", "line") => self.progress = ProgressLook::Line,
             ("progress", "bar") => self.progress = ProgressLook::Bar,
             ("progress", "blocks") => self.progress = ProgressLook::Blocks,
@@ -710,12 +714,19 @@ pub static CLASSIC: Theme = Theme {
 /// (written out above), then the ones shipped as theme files (`assets/themes/`, in the format
 /// users write, so they double as examples). Native follows the system and is made when chosen
 /// (`crate::native`).
-pub fn builtins() -> [&'static Theme; 9] {
+pub fn builtins() -> [&'static Theme; 11] {
     static HIGH_CONTRAST: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
         crate::themefile::builtin(
             "high-contrast",
             include_str!("../assets/themes/high-contrast.toml"),
         )
+    });
+    // This build's own look for macOS (maclook.rs).
+    static MAC: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
+        crate::themefile::builtin("mac", include_str!("../assets/themes/mac.toml"))
+    });
+    static MAC_DARK: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
+        crate::themefile::builtin("mac-dark", include_str!("../assets/themes/mac-dark.toml"))
     });
     // The style themes (#45): their era's look, the layout kept.
     static METRO: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
@@ -749,6 +760,9 @@ pub fn builtins() -> [&'static Theme; 9] {
         &AERO,
         &AQUA,
         &EMERALD,
+        // Last: the others keep their places.
+        &MAC,
+        &MAC_DARK,
     ]
 }
 
@@ -922,7 +936,13 @@ mod tests {
             }
             for p in [&t.light, &t.dark] {
                 for bg in [p.window, p.field] {
-                    let r = contrast(over(p.focus_ring, bg), bg);
+                    // The Mac look draws a line in the accent inside its soft ring (maclook::halo).
+                    let ring = if t.id.starts_with("mac") {
+                        p.accent
+                    } else {
+                        p.focus_ring
+                    };
+                    let r = contrast(over(ring, bg), bg);
                     assert!(r >= 3.0, "{} {}: focus ring {r:.2} on {bg:?}", t.id, p.dark);
                 }
             }
@@ -1145,7 +1165,11 @@ mod tests {
                 ("menubar.line", d.menubar_line),
                 ("toolbar.line", d.toolbar_line),
                 ("toolbar.line.light", d.toolbar_line_light),
-            ] {
+            ]
+            // None at all (the Mac look) is no bright line.
+            .into_iter()
+            .filter(|(_, line)| line.a() > 0)
+            {
                 for bg in [d.menubar, d.window] {
                     assert!(
                         ratio(line, bg) <= 2.5,

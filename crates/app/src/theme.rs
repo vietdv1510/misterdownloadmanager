@@ -30,6 +30,16 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static SEEN: Cell<(u64, &'static Theme)> = const { Cell::new((0, &CLASSIC)) };
+    /// Other colours than the theme's for what is being drawn ([`within`]).
+    static WITHIN: Cell<Option<&'static Palette>> = const { Cell::new(None) };
+}
+
+/// Draws `body` in `colors` instead of the theme's (macoptions.rs).
+pub(crate) fn within<R>(colors: &'static Palette, body: impl FnOnce() -> R) -> R {
+    let was = WITHIN.replace(Some(colors));
+    let out = body();
+    WITHIN.set(was);
+    out
 }
 
 /// The active theme.
@@ -52,6 +62,9 @@ pub fn current() -> &'static Theme {
 
 /// The active theme's colours in the current mode.
 pub fn colors() -> &'static Palette {
+    if let Some(colors) = WITHIN.get() {
+        return colors;
+    }
     current().palette(dark())
 }
 
@@ -2310,6 +2323,53 @@ pub fn reload_fonts(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
+/// macOS: San Francisco at `weight`, drawn as AppKit draws it, measured against its own lines at
+/// 12 to 16 points on a 2x screen. `opsz`: as wide as AppKit's, which takes the cut for text (17)
+/// and spaces it by its size (the file's own default, 28, is the cut for headlines: narrow and
+/// thin at an interface's sizes). `GRAD`: as dark, for AppKit thickens the strokes of small text
+/// ("font smoothing"), and this axis does it without a letter growing wider. Not hinted: AppKit
+/// never fits its letters to the pixels, and fitted ones look broken beside them.
+#[cfg(target_os = "macos")]
+fn san_francisco(data: egui::FontData, weight: f32) -> egui::FontData {
+    let mut tweak = egui::FontTweak::default();
+    tweak.coords = egui::epaint::text::VariationCoords::new([
+        ("opsz", 20.0),
+        ("wght", weight),
+        ("GRAD", 500.0),
+    ]);
+    tweak.hinting = Some(false);
+    data.tweak(tweak)
+}
+
+/// macOS: San Francisco Semibold leading the bold families, which had the regular font.
+#[cfg(target_os = "macos")]
+fn mac_semibold(defs: &mut egui::FontDefinitions) {
+    let Some(data) = fonts_folder_font(&font_dir().join("SFNS.ttf")) else {
+        return;
+    };
+    // The dark Mac look's sidebar (maclook::side_font): light letters on dark look heavier than
+    // they are, so these have none of the thickening.
+    let mut thin = san_francisco(data.clone(), 400.0);
+    thin.tweak.coords = egui::epaint::text::VariationCoords::new([("opsz", 20.0), ("wght", 400.0)]);
+    defs.font_data
+        .insert("ui-thin".into(), std::sync::Arc::new(thin));
+    defs.families.insert(
+        egui::FontFamily::Name("mac-thin".into()),
+        vec!["ui-thin".into()],
+    );
+    let data = san_francisco(data, 590.0);
+    defs.font_data
+        .insert("ui-semibold".into(), std::sync::Arc::new(data));
+    for family in ["tahoma-bold", "arial-bold"] {
+        if let Some(list) = defs
+            .families
+            .get_mut(&egui::FontFamily::Name(family.into()))
+        {
+            list.insert(0, "ui-semibold".into());
+        }
+    }
+}
+
 /// The computer's own interface font, whatever View → Font chose: Segoe UI as IDM has it on
 /// Windows, the system's own elsewhere.
 fn system_ui_font() -> Option<egui::FontData> {
@@ -2318,7 +2378,8 @@ fn system_ui_font() -> Option<egui::FontData> {
     #[cfg(target_os = "macos")]
     return ["SFNS.ttf", "Helvetica.ttc"]
         .iter()
-        .find_map(|f| fonts_folder_font(&font_dir().join(f)));
+        .find_map(|f| fonts_folder_font(&font_dir().join(f)))
+        .map(|data| san_francisco(data, 400.0));
     #[cfg(target_os = "linux")]
     return fc_font("sans-serif").map(|(_, bytes)| font_data(bytes));
     #[cfg(target_os = "android")]
@@ -2594,6 +2655,8 @@ pub(crate) fn font_definitions(code: &str, all: bool) -> egui::FontDefinitions {
     // weight for titles, labels and buttons; else they would be the regular font (#2466).
     #[cfg(target_os = "android")]
     android_medium(&mut defs);
+    #[cfg(target_os = "macos")]
+    mac_semibold(&mut defs);
     let system_ui = if system_data.is_some() {
         let mut list = vec!["system-ui".to_owned()];
         if let Some(ui) = defs.families.get(&egui::FontFamily::Proportional) {

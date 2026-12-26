@@ -16,6 +16,9 @@ use crate::winui::{
     self, ButtonKind, LIGHT_BG, LIGHT_DISABLED, LIGHT_PAGE, LIGHT_TEXT, fill_l as fill, r, text,
 };
 
+#[path = "macoptions.rs"]
+mod mac;
+
 pub const DUPLICATE: [&str; 4] = [
     crate::i18n::mark("Show a dialog and ask what to do."),
     crate::i18n::mark("Add the duplicate with a numbered file name"),
@@ -768,7 +771,9 @@ impl OptionsDialog {
         // A phone (phone.rs): the sections as a list of rows, each opening its page.
         let phone = crate::app::phone::active(ctx);
         let listing = phone && !self.phone_section;
-        let client = if listing {
+        let client = if mac::on() {
+            mac::SIZE
+        } else if listing {
             // The sections, and Helpers after them.
             let rows =
                 PHONE_SECTIONS.len() as f32 + f32::from(u8::from(crate::edition::SELF_UPDATE));
@@ -790,11 +795,17 @@ impl OptionsDialog {
                 .iter()
                 .find(|(p, _)| *p == self.page)
                 .map_or("General", |(_, l)| *l)
+        } else if mac::on() {
+            "Options"
         } else {
             // i18n: window title: the Options window
             "Mister Download Manager Configuration"
         };
-        let outcome = window(ctx, "options", title, client, false, LIGHT_BG(), |ui, o| {
+        let ground = if mac::on() { mac::PAGE } else { LIGHT_BG() };
+        let outcome = window(ctx, "options", title, client, false, ground, |ui, o| {
+            if mac::on() {
+                return self.mac_inside(ui, o, downloads, modal);
+            }
             if listing {
                 return self.phone_list(ui, o, client[0]);
             }
@@ -816,19 +827,25 @@ impl OptionsDialog {
             if let Some(p) = tabbed.or(by_key) {
                 self.page = p;
             }
+            // General fills its page as it is.
+            let at = if crate::maclook::on() && self.page != 0 {
+                o - vec2(0.0, crate::maclook::PAGE_UP)
+            } else {
+                o
+            };
             match self.page {
-                0 => self.general(ui, o),
-                1 => self.file_types(ui, o),
-                2 => self.save_to(ui, o, downloads),
-                3 => self.downloads(ui, o),
-                4 => self.connection(ui, o),
-                5 => self.proxy(ui, o),
-                6 => self.logins(ui, o),
-                7 => self.accounts(ui, o),
-                9 => self.regional(ui, o),
-                10 => self.archives(ui, o),
-                REMOTE_PAGE => self.remote_page(ui, o),
-                8 => self.sounds(ui, o),
+                0 => self.general(ui, at),
+                1 => self.file_types(ui, at),
+                2 => self.save_to(ui, at, downloads),
+                3 => self.downloads(ui, at),
+                4 => self.connection(ui, at),
+                5 => self.proxy(ui, at),
+                6 => self.logins(ui, at),
+                7 => self.accounts(ui, at),
+                9 => self.regional(ui, at),
+                10 => self.archives(ui, at),
+                REMOTE_PAGE => self.remote_page(ui, at),
+                8 => self.sounds(ui, at),
                 _ => self.regional(ui, o),
             }
             // A phone's OK is under its list of sections (`phone_list`).
@@ -1494,7 +1511,13 @@ impl OptionsDialog {
         let p = ui.painter().clone();
         header(
             ui,
-            o,
+            // macOS has the Dock icon's row more, so the rows start higher: the header goes up
+            // with them, clear of the first.
+            if crate::maclook::on() {
+                o - vec2(0.0, crate::maclook::PAGE_UP + 5.0)
+            } else {
+                o - vec2(0.0, if cfg!(target_os = "macos") { 6.0 } else { 0.0 })
+            },
             Icon::PageGeneral,
             "Browser/System Integration",
             false,
@@ -1832,9 +1855,14 @@ impl OptionsDialog {
                 }
             }
         }
+        let radius = if crate::maclook::on() {
+            winui::control_radius()
+        } else {
+            0.0
+        };
         p.rect_filled(
             box_rc,
-            0.0,
+            radius,
             if hk_supported {
                 winui::FIELD()
             } else {
@@ -1842,7 +1870,7 @@ impl OptionsDialog {
             },
         );
         let border = if self.recording_hotkey {
-            winui::SELECTION()
+            winui::accent()
         } else if hk_taken {
             winui::ERROR()
         } else {
@@ -1850,7 +1878,7 @@ impl OptionsDialog {
         };
         p.rect_stroke(
             box_rc,
-            0.0,
+            radius,
             egui::Stroke::new(1.0, border),
             egui::StrokeKind::Inside,
         );
@@ -1914,7 +1942,7 @@ impl OptionsDialog {
             16.0,
             284.0,
             392.0,
-            119.0,
+            if crate::maclook::on() { 109.0 } else { 119.0 },
             "Capture downloads from the following browsers:",
         );
         // Check list: one row per browser in the shared row list (Space ticks the selected
@@ -2000,7 +2028,14 @@ impl OptionsDialog {
                 self.s.advanced_integration,
             )));
         }
-        winui::etched_h(&p, o.x + 34.0, o.y + 365.0, 357.0);
+        // The Mac look has no rule here: the rows under it move up, off the page's end.
+        let up = if crate::maclook::on() {
+            10.0
+        } else {
+            winui::etched_h(&p, o.x + 34.0, o.y + 365.0, 357.0);
+            0.0
+        };
+        let o = o - vec2(0.0, up);
         // The buttons at the right as wide as their labels in this language (#192), their
         // captions ending 6 px before them.
         let fit_right =
@@ -3069,9 +3104,23 @@ impl OptionsDialog {
 
     fn proxy(&mut self, ui: &mut Ui, o: Pos2) {
         let p = ui.painter().clone();
-        Icon::PageProxy
-            .image(true)
-            .paint_at(ui, r(o, 21.0, 50.0, 32.0, 32.0));
+        let mac = crate::maclook::on();
+        if mac {
+            header(
+                ui,
+                o,
+                Icon::PageProxy,
+                "Proxy / socks configuration",
+                true,
+                112.0,
+                62.0,
+                400.0,
+            );
+        } else {
+            Icon::PageProxy
+                .image(true)
+                .paint_at(ui, r(o, 21.0, 50.0, 32.0, 32.0));
+        }
         // Get System as wide as its label in this language (#192), its right end kept. A
         // translated title ends where the English one does, unless the button needs that room or
         // it would start less than 8 px after the icon: then it ends 8 px before the button, in
@@ -3088,7 +3137,9 @@ impl OptionsDialog {
         let from = (start + title_w + 8.0).min(307.0);
         let (get_x, get_w) =
             winui::button_row(&p, &[("Get System", 307.0, 93.0)], 0.0, from, max_w)[0];
-        if lines.len() == 1 && get_x - 8.0 >= english_end && english_end - title_w >= start {
+        if mac {
+            // Its title is drawn above.
+        } else if lines.len() == 1 && get_x - 8.0 >= english_end && english_end - title_w >= start {
             page_title(
                 &p,
                 font,
@@ -3135,7 +3186,7 @@ impl OptionsDialog {
                 "Use proxy/socks from a browser's request if there are download errors /\nfor the downloads intercepted from the browser",
             ),
             LIGHT_TEXT(),
-            o.x + 426.0,
+            o.x + if mac { 408.0 } else { 426.0 },
             13.0,
         );
         winui::caption_click(
@@ -4016,7 +4067,8 @@ impl OptionsDialog {
             ui,
             &p,
             x,
-            o.y + 372.0,
+            // Clear of the box above it, taller on the Mac look.
+            o.y + if crate::maclook::on() { 376.0 } else { 372.0 },
             note,
             ink,
             o.x + 400.0,
@@ -8255,17 +8307,32 @@ fn tabs(ui: &mut Ui, o: Pos2, page: usize) -> Option<usize> {
     ui.ctx().accesskit_node_builder(strip_ui.unique_id(), |n| {
         n.set_size_of_set(ORDER.len());
     });
+    let mac = crate::maclook::on();
+    if mac {
+        // One segmented control of two rows, over the page's panel.
+        let at = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            winui::rect(Rect::from_min_max(o + vec2(x0, y0), o + vec2(x1, y1)))
+        };
+        crate::maclook::segments(&p, at(6.0, 6.0, 422.0, 45.0));
+        crate::maclook::card(&p, at(6.0, 49.0, 422.0, 469.0));
+    }
     let mut tab = |ui: &mut Ui,
                    (i, label, x0, x1, lx): (usize, &str, f32, f32, f32),
                    top: f32,
                    base: f32,
                    sel: bool| {
-        let (x0, x1) = if sel {
+        let (x0, x1) = if sel && !mac {
             (x0 - if x0 <= 8.0 { 2.0 } else { 1.0 }, x1 + 2.0)
         } else {
             (x0, x1)
         };
-        let bottom = if sel { 45.0 } else { top + 17.0 };
+        let bottom = if mac {
+            top + 16.0
+        } else if sel {
+            45.0
+        } else {
+            top + 17.0
+        };
         // From the leading edge: the first tab at the right in RTL.
         let rc = winui::rect(Rect::from_min_max(
             o + vec2(x0, top),
@@ -8326,6 +8393,21 @@ fn tabs(ui: &mut Ui, o: Pos2, page: usize) -> Option<usize> {
         } else {
             winui::TAB_UNSELECTED()
         };
+        if mac {
+            let pill = rc.shrink2(vec2(1.0, 0.0));
+            crate::maclook::segment(&p, pill, sel, resp.hovered());
+            let font = crate::maclook::segment_font(sel);
+            let full = crate::i18n::t(label);
+            let shown = winui::ellipsize(&p, &font, full, pill.width() - 4.0);
+            let w = winui::text_width_font(&p, font.clone(), &shown);
+            let x = (pill.center().x - w / 2.0).round();
+            let at = winui::text_at(&p, font, x, pill.top() + 12.0, &shown, LIGHT_TEXT());
+            if shown != full {
+                winui::full_on_hover(ui, at, ("opt-tab-label", i), full);
+            }
+            winui::show_focus(ui, &resp, pill.shrink(2.0));
+            return;
+        }
         fill(&p, o.x + x0, o.y + top, o.x + x1, o.y + bottom, face);
         fill(
             &p,
@@ -8365,6 +8447,15 @@ fn tabs(ui: &mut Ui, o: Pos2, page: usize) -> Option<usize> {
         }
         winui::show_focus(ui, &resp, rc.shrink(2.0));
     };
+    if mac {
+        // The rows stay where they are, whichever holds the chosen tab.
+        for (row, top) in [(&pr, 8.0), (&g, 26.0)] {
+            for t in row {
+                tab(&mut strip_ui, *t, top, 0.0, t.0 == page);
+            }
+        }
+        return clicked;
+    }
     for t in back {
         tab(&mut strip_ui, *t, 9.0, 22.0, false);
     }
@@ -8420,6 +8511,15 @@ fn header(
     rule_x1: f32,
 ) {
     let p = ui.painter().clone();
+    if crate::maclook::on() {
+        // The icon and the title beside it, no rule.
+        let o = o + vec2(0.0, crate::maclook::PAGE_UP);
+        icon.image(true).paint_at(ui, r(o, 17.0, 56.0, 17.0, 17.0));
+        let font = crate::maclook::title_font();
+        let shown = winui::ellipsize(&p, &font, crate::i18n::t(title), 370.0);
+        winui::text_font(&p, font, o.x + 41.0, o.y + 69.0, &shown, LIGHT_TEXT());
+        return;
+    }
     icon.image(true).paint_at(ui, r(o, 21.0, 54.0, 32.0, 32.0));
     let font = if bold {
         winui::tahoma_bold()
@@ -8540,6 +8640,9 @@ fn disabled_label(p: &egui::Painter, x: f32, base: f32, s: &str, enabled: bool, 
 }
 
 pub(crate) fn list_frame(p: &egui::Painter, rc: Rect) {
+    if crate::maclook::list_box(p, rc, winui::FIELD()) {
+        return;
+    }
     p.rect_filled(rc, 0.0, winui::FIELD());
     p.rect_stroke(
         rc,

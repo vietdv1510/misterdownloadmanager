@@ -231,11 +231,16 @@ impl FileTreeView {
         tree: Option<&FileTree>,
     ) -> (Rect, Vec<(f32, f32)>) {
         let p = ui.painter().clone();
-        winui::solid(&p, list, winui::FIELD_EDGE());
+        let boxed = crate::maclook::list_box(&p, list, winui::FIELD());
+        if !boxed {
+            winui::solid(&p, list, winui::FIELD_EDGE());
+        }
         // Laid out in English (`list` comes on screen); each part made where it is on screen.
         let list = winui::rect(list);
         let inner = list.shrink(1.0);
-        p.rect_filled(winui::rect(inner), 0.0, winui::FIELD());
+        if !boxed {
+            p.rect_filled(winui::rect(inner), 0.0, winui::FIELD());
+        }
         let head = Rect::from_min_size(inner.min, vec2(inner.width(), HEAD));
         let mut titles = vec![
             // Column title: file name.

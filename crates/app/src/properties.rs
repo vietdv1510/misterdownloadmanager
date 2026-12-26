@@ -84,7 +84,9 @@ fn window_size(ctx: &egui::Context, item: &Item) -> [f32; 2] {
     } else {
         0.0
     };
-    [width(ctx), 420.0 + more]
+    // The Mac look: its last line not on the window's edge.
+    let foot = if crate::maclook::on() { 10.0 } else { 0.0 };
+    [width(ctx), 420.0 + more + foot]
 }
 
 impl Properties {
@@ -163,11 +165,13 @@ impl Properties {
         if crate::app::phone::active(ctx) {
             return self.phone_show(ctx, item);
         }
+        let mut size = window_size(ctx, item);
+        size[1] -= self.no_login(item);
         let outcome = window(
             ctx,
             &format!("properties-{}", self.id),
             "File Properties",
-            window_size(ctx, item),
+            size,
             false,
             LIGHT_BG(),
             |ui, o| self.body(ui, o, icons, item),
@@ -247,6 +251,20 @@ impl Properties {
             && item.torrent.is_none()
     }
 
+    /// The height of the Login and Password rows where the Mac look leaves them out: a finished
+    /// download that had none, which can't take one any more.
+    fn no_login(&self, item: &Item) -> f32 {
+        let none = item.status == Status::Complete
+            && self.login.is_empty()
+            && self.password.is_empty()
+            && self.route.service(&item.url).is_none();
+        if crate::maclook::on() && none {
+            58.0
+        } else {
+            0.0
+        }
+    }
+
     /// OK closes the window: the address, when it can be replaced, is one MDM downloads.
     fn address_ok(&self, item: &Item) -> bool {
         !self.address_editable(item)
@@ -256,6 +274,9 @@ impl Properties {
     fn body(&mut self, ui: &mut Ui, o: Pos2, icons: &mut ShellIcons, item: &Item) -> Outcome<()> {
         let p = ui.painter().clone();
         let phone = crate::app::phone::active(ui.ctx());
+        // The Mac look: what a value is called in grey, as in the progress window.
+        let mac = crate::maclook::on();
+        let label_ink = if mac { winui::MUTED() } else { LIGHT_TEXT() };
         let w = width(ui.ctx());
         let complete = item.status == Status::Complete;
         let running = item.live.is_some();
@@ -288,7 +309,16 @@ impl Properties {
             );
         };
         let fit = |ui: &mut Ui, x: f32, base: f32, s: &str| fit_dir(ui, x, base, s, false);
-        fit(ui, 87.0, 31.0, &item.file_name);
+        if mac {
+            let font = winui::tahoma_bold();
+            let shown = winui::ellipsize_middle(&p, &font, &item.file_name, w - 11.0 - 54.0);
+            let at = winui::text_font(&p, font, o.x + 54.0, o.y + 31.0, &shown, LIGHT_TEXT());
+            if shown != item.file_name {
+                winui::full_on_hover(ui, at, ("props-name", self.id), &item.file_name);
+            }
+        } else {
+            fit(ui, 87.0, 31.0, &item.file_name);
+        }
         winui::etched_h(&p, o.x + 11.0, o.y + 50.0, w - 21.0);
         let size = item.size.map_or_else(String::new, |s| {
             crate::i18n::fmt(
@@ -329,13 +359,7 @@ impl Properties {
             (crate::i18n::mark("Status:"), 88.0, status),
             (crate::i18n::mark("Size:"), 108.0, size),
         ] {
-            text(
-                &p,
-                o.x + 11.0,
-                o.y + base,
-                crate::i18n::t(label),
-                LIGHT_TEXT(),
-            );
+            text(&p, o.x + 11.0, o.y + base, crate::i18n::t(label), label_ink);
             fit(ui, col, base, &value);
         }
         // Where its server was (#140): as the last run saw it, or the running one sees it.
@@ -345,7 +369,7 @@ impl Properties {
             o.x + 11.0,
             o.y + 128.0,
             crate::i18n::t("Server:"),
-            LIGHT_TEXT(),
+            label_ink,
         );
         let seen = item
             .snap
@@ -383,7 +407,7 @@ impl Properties {
             o.x + 11.0,
             o.y + 154.0,
             crate::i18n::t("Save To:"),
-            LIGHT_TEXT(),
+            label_ink,
         );
         let dest = match &self.move_to {
             Some(dir) => dir.join(&item.file_name),
@@ -429,7 +453,7 @@ impl Properties {
             o.x + 11.0,
             o.y + 185.0,
             crate::i18n::t("Address:"),
-            LIGHT_TEXT(),
+            label_ink,
         );
         let address_editable = self.address_editable(item);
         if address_editable {
@@ -451,7 +475,7 @@ impl Properties {
             o.x + 11.0,
             o.y + 216.0,
             crate::i18n::t("Description:"),
-            LIGHT_TEXT(),
+            label_ink,
         );
         winui::edit_light(
             ui,
@@ -466,7 +490,7 @@ impl Properties {
             o.x + 11.0,
             o.y + 251.0,
             crate::i18n::t("The web page from which this file was obtained:"),
-            LIGHT_TEXT(),
+            label_ink,
         );
         // A video's page, a file's referer (#795).
         match item.web_page() {
@@ -481,7 +505,7 @@ impl Properties {
             o.x + 11.0,
             o.y + 305.0,
             crate::i18n::t("Referer:"),
-            LIGHT_TEXT(),
+            label_ink,
         );
         // Changed while the download isn't finished or running; else read-only, and copied.
         if editable {
@@ -495,34 +519,38 @@ impl Properties {
         } else {
             readonly(ui, r(o, col, 291.0, w - 10.0 - col, 23.0), &self.referer);
         }
-        // i18n: noun: label before the user name
-        winui::text_right(
-            &p,
-            o.x + 110.0,
-            o.y + 334.0,
-            crate::i18n::t("Login"),
-            LIGHT_TEXT(),
-        );
-        winui::edit_light(
-            ui,
-            r(o, 120.0, 321.0, 189.0, 21.0),
-            &mut self.login,
-            editable,
-            false,
-        );
-        winui::text_right(
-            &p,
-            o.x + 110.0,
-            o.y + 363.0,
-            crate::i18n::t("Password"),
-            LIGHT_TEXT(),
-        );
-        password(
-            ui,
-            r(o, 120.0, 350.0, 189.0, 21.0),
-            &mut self.password,
-            editable,
-        );
+        let no_login = self.no_login(item);
+        if no_login == 0.0 {
+            // i18n: noun: label before the user name
+            winui::text_right(
+                &p,
+                o.x + 110.0,
+                o.y + 334.0,
+                crate::i18n::t("Login"),
+                label_ink,
+            );
+            winui::edit_light(
+                ui,
+                r(o, 120.0, 321.0, 189.0, 21.0),
+                &mut self.login,
+                editable,
+                false,
+            );
+            winui::text_right(
+                &p,
+                o.x + 110.0,
+                o.y + 363.0,
+                crate::i18n::t("Password"),
+                label_ink,
+            );
+            password(
+                ui,
+                r(o, 120.0, 350.0, 189.0, 21.0),
+                &mut self.password,
+                editable,
+            );
+        }
+        let o = o - vec2(0.0, no_login);
         // Through a debrid account (#44), beside the login: unticked, downloaded directly. It
         // changes while the download isn't running or finished.
         if let Some(service) = self.route.service(&item.url) {
@@ -587,7 +615,16 @@ impl Properties {
         // The last two lines end before Open, or at the window's edge where the buttons are
         // under them (a phone, a torrent).
         let torrent = item.torrent.is_some();
-        let x1 = o.x + if phone || torrent { w - 11.0 } else { 250.0 };
+        let mac_row = mac.then(|| {
+            let start: &[&str] = if torrent { &["Files..."] } else { &[] };
+            crate::maclook::button_ends(&p, start, &["Open", "OK"], 11.0, w - 11.0)
+        });
+        let x1 = o.x
+            + match &mac_row {
+                _ if phone || torrent => w - 11.0,
+                Some(row) => row[0].0 - 10.0,
+                None => 250.0,
+            };
         if !complete {
             let last = item.last_try.clone().unwrap_or_default();
             let last_try = crate::i18n::fmt(
@@ -674,6 +711,11 @@ impl Properties {
             let (b, _) =
                 crate::app::phone::button_rects(o, 430.0, w, 2 + usize::from(torrent), true);
             (b[0], b[1], b.get(2).copied().unwrap_or(b[1]))
+        } else if let Some(row) = &mac_row {
+            let y = 394.0 + if torrent { TORRENT_ROW } else { 0.0 };
+            let at = |k: usize| r(o, row[k].0, y, row[k].1, 21.0);
+            let last = row.len() - 1;
+            (at(last), at(last - 1), at(0))
         } else if torrent {
             let row = winui::button_row(
                 &p,

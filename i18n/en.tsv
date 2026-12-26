@@ -1369,8 +1369,6 @@
 #. text in settingsnames.rs
 #. Import settings: a site rule asks the way a browser connects from the first request
 	Browser-like connection	Browser-like connection
-#. page title in the Options window
-	Browser/System Integration	Browser/System Integration
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Brunei	Brunei
@@ -1734,7 +1732,7 @@
 	Clipboard	Clipboard
 #. text in the Options window; text in phoneoptions.rs; text in settingsnames.rs
 	Clock:	Clock:
-#. text in android/selfupdate.rs; text in archtest.rs; text in the Checksum window; text in the main window (menus, toolbar, Categories pane); text in crashui.rs; button in a dialog box; text in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; button in the download list; text in minimode.rs; button in the Options window; text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in rssdlg.rs; button in setup.rs; button in statswin.rs; button in torrentfiles.rs; text in traypanel.rs; text in standard windows
+#. text in android/selfupdate.rs; text in archtest.rs; text in the Checksum window; text in the main window (menus, toolbar, Categories pane); text in crashui.rs; button in a dialog box; text in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; button in the download list; text in maclook.rs; text in minimode.rs; button in the Options window; text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in rssdlg.rs; button in setup.rs; button in statswin.rs; button in torrentfiles.rs; text in traypanel.rs; text in standard windows
 #. both verbs: Verify = check the file now; Close = close the window
 #. tooltip of the × that closes the Categories pane
 #. verb: closes this window
@@ -6427,7 +6425,6 @@
 #. the "Keep sharing?" window's title (asked once, the first time a torrent finishes)
 	Sharing torrents	Sharing torrents
 #. text in torrent downloads
-#. a finished torrent's status in the list: it is being shared (uploaded) to other people now, and stops by itself at the share ratio {ratio} (e.g. 1.00: once it has sent as much as it downloaded). Short: the Status column is narrow
 	Sharing · stops at {ratio}	Sharing · stops at {ratio}
 #. text in phonebrowser.rs
 #. the phone's browser: the shield for this site, off
@@ -6459,7 +6456,7 @@
 	Show a dialog and ask what to do.	Show a dialog and ask what to do.
 #. checkbox in the Options window; text in settingsnames.rs
 	Show a download button over videos in browsers	Show a download button over videos in browsers
-#. button in the download list
+#. button in the download list; text in macmenu.rs
 	Show all	Show all
 #. message or event log entry in the main window
 #. link in the empty download list: go to the All Downloads view
@@ -10708,6 +10705,9 @@ menu	&Language...	&Language...
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it
 menu	&Link grabber...	&Link grabber...
+#. menu command in macmenu.rs
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&Open	&Open
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Options	&Options
@@ -10740,6 +10740,9 @@ menu	&RSS feeds...	&RSS feeds...
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Scheduler and queues	&Scheduler and queues
+#. menu command in macmenu.rs
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&Send to	&Send to
 #. menu command in a download's progress window
 #. right-click menu of a download window's tab row: bring back the tabs taken off with "Hide tab"
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
@@ -10789,6 +10792,8 @@ menu	&Window system	&Window system
 #. View → Window system: X11's windows, through XWayland in a Wayland session (names of Linux display systems, usually kept as is)
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&X11 (XWayland)	&X11 (XWayland)
+#. menu command in macmenu.rs
+menu	A	A
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Add &batch download	Add &batch download
@@ -10825,6 +10830,8 @@ menu	Applies the next time MDM starts	Applies the next time MDM starts
 menu	Aqua	Aqua
 #. menu command in the main window
 menu	Arrange files	Arrange files
+#. menu command in macmenu.rs
+menu	B	B
 #. menu command in the main window
 #. View → Theme: a style theme's name (KDE Plasma's look, the Linux desktop), a name: keep "Breeze" as written
 menu	Breeze	Breeze
@@ -10881,7 +10888,6 @@ menu	Check for &updates...	Check for &updates...
 #. the trailing ... means it opens a window: keep it
 menu	Choose a font &file...	Choose a font &file...
 #. menu command in the main window
-#. View → Theme: MDM's own look, the default (IDM's layout, Windows 11's controls)
 menu	Classic	Classic
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
@@ -10958,7 +10964,7 @@ menu	Extract	Extract
 #. right-click → Torrent submenu: open the selected torrent's file list
 #. the trailing ... means it opens a window: keep it
 menu	Files...	Files...
-#. menu command in the main window
+#. menu command in the main window; menu command in macmenu.rs
 menu	Find (Ctrl-F)	Find (Ctrl-F)
 #. menu command in the main window
 menu	Find Next (F3)	Find Next (F3)
@@ -10984,6 +10990,12 @@ menu	From &text file...	From &text file...
 menu	H&elp contents	H&elp contents
 #. menu command in the main window
 menu	Hide drop target	Hide drop target
+#. menu command in macmenu.rs
+#. macOS: the app's own menu in the menu bar: hides all of the app's windows (macOS's own words)
+menu	Hide Mister Download Manager	Hide Mister Download Manager
+#. menu command in macmenu.rs
+#. macOS: the app's own menu in the menu bar: hides the other apps' windows (macOS's own words)
+menu	Hide others	Hide others
 #. menu command in the main window
 #. View → Theme: black and white with strong edges, for low vision
 menu	High contrast	High contrast
@@ -11009,6 +11021,9 @@ menu	Luna	Luna
 #. the window menu (a right-click on the title bar)
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Ma&ximize	Ma&ximize
+#. menu command in the main window
+#. View → Theme: MDM's own look, the default (IDM's layout, Windows 11's controls)
+menu	Mac	Mac
 #. menu command in the main window
 menu	MDM crashed inside the graphics driver with it	MDM crashed inside the graphics driver with it
 #. menu command in the main window
@@ -11145,6 +11160,9 @@ menu	Select &all	Select &all
 #. menu command in the main window
 #. right-click menu: the submenu of the paired MDMs (a phone, another computer) a download can be sent to
 menu	Send to	Send to
+#. menu command in macmenu.rs
+#. macOS: the app's own menu in the menu bar: the submenu of what other apps offer to do (macOS's own word)
+menu	Services	Services
 #. menu command in the main window
 #. right-click → Torrent: a window for the torrent's own share limits (share ratio, time shared) and what happens when one is reached
 #. the trailing ... means it opens a window: keep it

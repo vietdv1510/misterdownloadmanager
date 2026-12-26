@@ -281,7 +281,7 @@ fn lookup_lines(s: &LookupStatus, secs: u64) -> (String, String, Option<&'static
             &[("peers", &peers(s.from_lsd))],
         ));
     }
-    let sources = parts.join("   ·   ");
+    let sources = parts.join(&format!("  {}  ", crate::maclook::between()));
     let hint = if secs < HINT_AFTER || s.connected > 0 {
         None
     } else if s.peers > 0 {

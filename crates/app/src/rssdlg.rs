@@ -141,9 +141,12 @@ impl RssWindow {
         // Add feed as wide as its label in this language (#192); the box ends 10 px before it.
         let (add_x, add_w) =
             winui::buttons_to_right(&p, 740.0, 10.0, &[("Add feed", 120.0)], 200.0)[0];
+        // After its label at the least (a long translation).
+        let label_w = winui::text_width(&p, crate::i18n::t("Feed address:"));
+        let box_x = 140.0_f32.max((22.0 + label_w + 7.0).ceil());
         winui::edit(
             ui,
-            r(o, 140.0, 42.0, add_x - 10.0 - 140.0, 22.0),
+            r(o, box_x, 42.0, add_x - 10.0 - box_x, 22.0),
             &mut self.address,
             true,
             false,
@@ -389,7 +392,12 @@ impl RssWindow {
                 if a.date.is_empty() {
                     a.title.clone()
                 } else {
-                    format!("{}  ·  {}", a.date, a.title)
+                    format!(
+                        "{}  {}  {}",
+                        a.date,
+                        crate::maclook::between().trim(),
+                        a.title
+                    )
                 },
                 winui::MUTED(),
             )

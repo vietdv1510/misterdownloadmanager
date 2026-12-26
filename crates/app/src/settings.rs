@@ -264,6 +264,12 @@ pub struct Settings {
     /// The preview pane beside the list (#1368, View → Preview pane, Alt+P): the selected
     /// download's picture and details. Off unless shown.
     pub preview_pane: bool,
+    /// The Mac look: how the list's rows are told apart (View → Rows in the list): every other
+    /// one on grey (0), a faint line under each (1), or nothing (2).
+    pub row_look: u8,
+    /// The Mac look's dark one: the sidebar's glass shows the desktop's picture, not the windows
+    /// behind (View → Sidebar follows wallpaper).
+    pub side_paper: bool,
     /// Its frame's width, dragged with its splitter.
     pub preview_width: u32,
     pub view: Option<crate::app::View>,
@@ -940,6 +946,8 @@ impl Default for Settings {
             show_categories: true,
             branches: [true, false, false, false],
             preview_pane: false,
+            row_look: 0,
+            side_paper: false,
             preview_width: crate::preview::DEFAULT_WIDTH,
             view: None,
             dark_mode_support: true,
@@ -948,7 +956,12 @@ impl Default for Settings {
             renderer: None,
             software_drawing: false,
             window_system: None,
-            interface_size: 100,
+            // The Mac look's 100 % (maclook.rs).
+            interface_size: if cfg!(all(target_os = "macos", not(test))) {
+                crate::maclook::USUAL_SIZE
+            } else {
+                100
+            },
             interface_font: None,
             interface_text_size: 100,
             smooth_text: false,

@@ -320,7 +320,7 @@ impl Batch {
                 "It's possible to add a group of sequential file names like img001.jpg, img002.jpg, etc.,\nimg100.jpg to MDM download queue. Use the asterisk wildcard for the file name pattern.",
             ),
             LIGHT_TEXT(),
-            o.x + w - 4.0,
+            o.x + w - if crate::maclook::on() { 12.0 } else { 4.0 },
             13.0,
         );
         text(
@@ -488,6 +488,12 @@ impl Batch {
             (30.0, 116.0, w - 21.0 - 9.0 - 116.0)
         } else {
             (85.0, 116.0, 117.0)
+        };
+        let login_x = if crate::maclook::on() && !phone {
+            // Ending beside its box, however long the word is.
+            field_x - 7.0 - winui::text_width(&p, crate::i18n::t("Login"))
+        } else {
+            login_x
         };
         // i18n: noun: the user name for the server (an input box follows)
         winui::label(&p, o.x + login_x, o.y + 236.0, crate::i18n::t("Login"), on);

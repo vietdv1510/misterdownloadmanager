@@ -12,10 +12,29 @@ use egui::{Pos2, Rect, Ui, Vec2, pos2, vec2};
 /// at 100 % is small, 125 % large): the text is drawn at its own fractional size.
 pub const STEPS: [u16; 8] = [100, 110, 115, 120, 125, 150, 175, 200];
 
-/// A size as one of [`STEPS`]: the nearest (a value edited into the settings file).
+/// The sizes offered in the look in use: [`STEPS`], or the Mac look's own.
+pub fn steps() -> &'static [u16] {
+    if crate::maclook::on() {
+        &crate::maclook::SIZES
+    } else {
+        &STEPS
+    }
+}
+
+/// The size called 100 % in the look in use, which Ctrl 0 goes back to.
+pub fn usual() -> u16 {
+    if crate::maclook::on() {
+        crate::maclook::USUAL_SIZE
+    } else {
+        100
+    }
+}
+
+/// A size as one of [`steps`]: the nearest (a value edited into the settings file).
 pub fn step(percent: u16) -> u16 {
-    STEPS
-        .into_iter()
+    steps()
+        .iter()
+        .copied()
         .min_by_key(|s| (i32::from(*s) - i32::from(percent)).abs())
         .unwrap_or(100)
 }
@@ -32,13 +51,14 @@ pub fn of_zoom(zoom: f32) -> u16 {
 
 /// Ctrl + (`up`) or Ctrl −: the next size from `percent`, kept at either end.
 pub fn next(percent: u16, up: bool) -> u16 {
-    let at = STEPS.iter().position(|s| *s == step(percent)).unwrap_or(0);
+    let steps = steps();
+    let at = steps.iter().position(|s| *s == step(percent)).unwrap_or(0);
     let to = if up {
-        (at + 1).min(STEPS.len() - 1)
+        (at + 1).min(steps.len() - 1)
     } else {
         at.saturating_sub(1)
     };
-    STEPS[to]
+    steps[to]
 }
 
 /// MDM_ZOOM=2: a test run drawn at that zoom (sharp 2× screenshots), whatever the setting,
@@ -55,7 +75,14 @@ pub fn test_zoom() -> Option<f32> {
 
 /// The zoom a start draws at: MDM_ZOOM's, else the setting's.
 pub fn startup(setting: u16) -> f32 {
-    test_zoom().unwrap_or_else(|| factor(setting))
+    test_zoom().unwrap_or_else(|| {
+        // Asked before the look is known too (lib.rs): the Mac look's sizes are taken as they are.
+        if crate::maclook::SIZES.contains(&setting) {
+            f32::from(setting) / 100.0
+        } else {
+            factor(setting)
+        }
+    })
 }
 
 /// Draw at `zoom` from the first frame, measured at it too: set before that frame's input is
@@ -97,7 +124,7 @@ pub fn keys(ctx: &egui::Context) {
     let now = of_zoom(interface_zoom(ctx));
     let want = ctx.input_mut(|i| {
         if i.consume_shortcut(&k::ZOOM_RESET) {
-            Some(100)
+            Some(usual())
         } else if i.consume_shortcut(&k::ZOOM_IN) || i.consume_shortcut(&k::ZOOM_IN_SECONDARY) {
             Some(next(now, true))
         } else if i.consume_shortcut(&k::ZOOM_OUT) {
@@ -930,6 +957,42 @@ mod tests {
         assert_eq!(press(egui::Key::Plus, egui::Modifiers::NONE), 175);
         assert_eq!(press(egui::Key::Num0, ctrl), 100);
         assert_eq!(press(egui::Key::Minus, ctrl), 100, "kept at the smallest");
+    }
+
+    /// The Mac look's sizes: 120 is what it calls 100 %, kept as it was saved by the looks before
+    /// it, and what Ctrl 0 goes back to.
+    #[test]
+    fn the_mac_looks_usual_size_is_its_hundred_percent() {
+        assert_eq!(startup(120), 1.2);
+        assert_eq!(startup(108), 1.08, "the look isn't known yet as MDM starts");
+        crate::theme::set_here(Some("mac-dark"));
+        assert_eq!(usual(), 120);
+        assert_eq!(step(120), 120);
+        assert_eq!(of_zoom(1.2), 120);
+        assert_eq!(next(120, true), 132);
+        assert_eq!(next(120, false), 108);
+        assert_eq!(startup(120), 1.2);
+        let shown: Vec<u16> = steps().iter().map(|s| s * 100 / usual()).collect();
+        assert_eq!(shown, [80, 90, 100, 110, 125, 150, 175]);
+        let ctx = egui::Context::default();
+        start(&ctx, 1.5);
+        let modifiers = egui::Modifiers::COMMAND;
+        let key = egui::Event::Key {
+            key: egui::Key::Num0,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let input = egui::RawInput {
+            events: vec![key],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| keys(ui.ctx()));
+        out.textures_delta.clear();
+        let mut out = ctx.run_ui(Default::default(), |_| {});
+        out.textures_delta.clear();
+        assert_eq!(of_zoom(ctx.zoom_factor()), 120);
     }
 
     /// Cut in height, a fixed layout's window is a scroll bar wider (if the room allows).

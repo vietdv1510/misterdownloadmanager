@@ -5133,8 +5133,54 @@ pub fn file_icon(what: &crate::fileicons::What, px: u32) -> Option<crate::fileic
 /// `image` drawn at `side` pixels square into a bitmap of our own (AppKit picks its picture made
 /// for that size), as premultiplied RGBA.
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 fn ns_image_rgba(image: &objc2_app_kit::NSImage, side: usize) -> Option<Vec<u8>> {
+    ns_image_part(image, side, (0.0, 0.0), (side as f64, side as f64))
+}
+
+/// The name of the Mac account MDM runs in, as its owner wrote it.
+#[cfg(target_os = "macos")]
+pub fn full_name() -> String {
+    objc2_foundation::NSFullUserName().to_string()
+}
+
+/// The picture in the file at `path` (any kind macOS reads, HEIC too), the middle square of it
+/// at `side` pixels, on white: straight RGBA.
+#[cfg(target_os = "macos")]
+pub fn photo(path: &Path, side: u32) -> Option<Vec<u8>> {
+    use objc2::AllocAnyThread as _;
+    use objc2_app_kit::NSImage;
+    objc2::rc::autoreleasepool(|_| {
+        let file = objc2_foundation::NSString::from_str(path.to_str()?);
+        let image = NSImage::initWithContentsOfFile(NSImage::alloc(), &file)?;
+        let (w, h) = (image.size().width, image.size().height);
+        if w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        let edge = f64::from(side);
+        let by = edge / w.min(h);
+        let (w, h) = (w * by, h * by);
+        let at = ((edge - w) / 2.0, (edge - h) / 2.0);
+        let mut rgba = ns_image_part(&image, side as usize, at, (w, h))?;
+        for px in rgba.chunks_exact_mut(4) {
+            let white = 255 - px[3];
+            for v in px {
+                *v = v.saturating_add(white);
+            }
+        }
+        Some(rgba)
+    })
+}
+
+/// [`ns_image_rgba`] with `image` drawn `size` large at `at` (from the bottom left), over the
+/// bitmap's edges where it is larger.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn ns_image_part(
+    image: &objc2_app_kit::NSImage,
+    side: usize,
+    at: (f64, f64),
+    size: (f64, f64),
+) -> Option<Vec<u8>> {
     use objc2::AllocAnyThread as _;
     use objc2_app_kit::{NSBitmapImageRep, NSDeviceRGBColorSpace, NSGraphicsContext};
     use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -5160,8 +5206,10 @@ fn ns_image_rgba(image: &objc2_app_kit::NSImage, side: usize) -> Option<Vec<u8>>
         let gc = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
         NSGraphicsContext::saveGraphicsState_class();
         NSGraphicsContext::setCurrentContext(Some(&gc));
-        let edge = side as f64;
-        image.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(edge, edge)));
+        image.drawInRect(NSRect::new(
+            NSPoint::new(at.0, at.1),
+            NSSize::new(size.0, size.1),
+        ));
         gc.flushGraphics();
         NSGraphicsContext::restoreGraphicsState_class();
         let row = rep.bytesPerRow() as usize;
@@ -6920,6 +6968,73 @@ pub fn macos_show_in_dock(show: bool) {
     }
 }
 
+/// macOS: a mouse button pressed outside a small window of ours, in another program or in MDM.
+/// Such a window opened from the menu bar while another program is in front never has the focus
+/// (MDM isn't activated for it: that would bring its main window over that program), so losing
+/// the focus can't close it. Watches until dropped; seeing the presses needs no permission.
+#[cfg(target_os = "macos")]
+pub struct ClickAway {
+    pressed: std::rc::Rc<std::cell::Cell<bool>>,
+    monitors: Vec<objc2::rc::Retained<objc2::runtime::AnyObject>>,
+}
+
+#[cfg(target_os = "macos")]
+impl ClickAway {
+    /// Watch for a press outside the window titled `title`, whose viewport `viewport` is drawn
+    /// again at one. None off the main thread.
+    #[allow(unsafe_code)]
+    pub fn watch(title: &str, ctx: &egui::Context, viewport: egui::ViewportId) -> Option<Self> {
+        use objc2_app_kit::{NSEvent, NSEventMask, NSMainMenuWindowLevel};
+        use std::ptr::NonNull;
+        let mtm = objc2::MainThreadMarker::new()?;
+        let pressed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let (seen, ctx) = (pressed.clone(), ctx.clone());
+        let press = move || {
+            seen.set(true);
+            ctx.request_repaint_of(viewport);
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        };
+        let mask =
+            NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
+        let elsewhere = press.clone();
+        let others = block2::RcBlock::new(move |_: NonNull<NSEvent>| elsewhere());
+        let title = crate::i18n::os_text(title).to_string();
+        let own = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+            // SAFETY: AppKit hands the block a live event.
+            let window = unsafe { event.as_ref() }.window(mtm);
+            // The menu bar's icon closes the window itself (`App::toggle_tray_panel`).
+            if !window.is_some_and(|w| {
+                w.level() >= NSMainMenuWindowLevel || w.title().to_string() == title
+            }) {
+                press();
+            }
+            event.as_ptr()
+        });
+        // SAFETY: the block returns the event it was given, as AppKit asks.
+        let own = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &own) };
+        let others = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &others);
+        Some(ClickAway {
+            pressed,
+            monitors: own.into_iter().chain(others).collect(),
+        })
+    }
+
+    pub fn pressed(&self) -> bool {
+        self.pressed.get()
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for ClickAway {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        for monitor in &self.monitors {
+            // SAFETY: a monitor AppKit gave `watch`, taken off once.
+            unsafe { objc2_app_kit::NSEvent::removeMonitor(monitor) };
+        }
+    }
+}
+
 /// macOS: unhides the application if [`macos_hide_window`] hid it, without activating it or
 /// ordering any window back to the front. While `NSApp` is hidden, macOS lets none of its windows
 /// draw, so eframe runs only the app's logic: a window a command opens (the browser's Download
@@ -7236,7 +7351,7 @@ pub fn macos_bring_window_forward(title: &str) -> Option<bool> {
                 continue;
             }
             let same: Bool = msg_send![win_title, isEqualToString: &*want];
-            if same.as_bool() {
+            if same.as_bool() || (title == crate::MAIN_TITLE && is_renamed_main(win)) {
                 target = win;
                 break;
             }
@@ -7415,7 +7530,11 @@ fn macos_windows(
                     win,
                     crate::dialogs::MacWindow {
                         number,
-                        title: title.to_string(),
+                        title: if is_renamed_main(win) {
+                            crate::MAIN_TITLE.to_owned()
+                        } else {
+                            title.to_string()
+                        },
                         visible: visible.as_bool(),
                     },
                 ));
@@ -7429,7 +7548,7 @@ fn macos_windows(
 /// thread.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-pub fn macos_key_window() -> usize {
+pub fn macos_key_window_address() -> usize {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
     ns_app().map_or(0, |app| {
@@ -7452,7 +7571,7 @@ pub(crate) fn macos_front_window() -> Option<crate::dialogs::MacWindow> {
     if !active.as_bool() {
         return None;
     }
-    let key = macos_key_window();
+    let key = macos_key_window_address();
     let mut all = macos_windows(true);
     let at = all
         .iter()
@@ -7537,7 +7656,7 @@ fn macos_titled_window(title: &str) -> Option<*mut objc2::runtime::AnyObject> {
                 continue;
             }
             let same: Bool = msg_send![win_title, isEqualToString: &*want];
-            if same.as_bool() {
+            if same.as_bool() || (title == crate::MAIN_TITLE && is_renamed_main(win)) {
                 return Some(win);
             }
         }
@@ -7975,7 +8094,7 @@ mod macos_focus_tests {
             );
             assert_eq!(super::macos_window_miniaturized("Download File Info"), None);
             assert_eq!(super::macos_front_window(), None);
-            assert_eq!(super::macos_key_window(), 0);
+            assert_eq!(super::macos_key_window_address(), 0);
             assert_eq!(super::macos_opening_window("Download File Info", &[]), None);
             super::macos_keep_above_main(&[1]);
             super::dock_progress(Some(0.5));
@@ -10587,6 +10706,1602 @@ fn macos_drawn_chrome(id: isize, drawn: bool) -> bool {
     true
 }
 
+/// macOS's own menus for the Mac look (macmenu.rs, which knows what is in them): a right-click
+/// menu, and the menu bar at the top of the screen. On the main thread only; nothing elsewhere.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub mod native_menu {
+    use std::cell::{Cell, RefCell};
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, Sel};
+    use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem};
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+    /// A shortcut an item shows.
+    #[derive(Clone, PartialEq, Debug, Default)]
+    pub struct Key {
+        /// The key as `NSMenuItem.keyEquivalent` names it.
+        pub sign: String,
+        pub command: bool,
+        pub shift: bool,
+        pub option: bool,
+    }
+
+    /// One line of a menu.
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum Line {
+        Sep,
+        Item {
+            text: String,
+            key: Option<Key>,
+            enabled: bool,
+            checked: bool,
+            /// What says which item was chosen.
+            tag: isize,
+        },
+        Sub {
+            text: String,
+            enabled: bool,
+            lines: Vec<Line>,
+        },
+    }
+
+    /// The texts of the app's own menu, first in the bar, and the tags of the two items in it
+    /// that are commands of MDM's.
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct AppMenu {
+        pub about: (String, isize),
+        pub options: (String, isize),
+        pub services: String,
+        pub hide: String,
+        pub hide_others: String,
+        pub show_all: String,
+        pub quit: String,
+    }
+
+    /// The bar's menus: the app's own, then each title with its lines.
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct Bar {
+        pub app: AppMenu,
+        pub menus: Vec<(String, Vec<Line>)>,
+    }
+
+    /// A menu asked for, shown when the frame that asked is over.
+    struct Ask {
+        lines: Vec<Line>,
+        at: (f32, f32),
+        rtl: bool,
+    }
+
+    /// The bar on the screen: what it shows, its menus, and the bar winit made (put back when
+    /// the look changes).
+    struct Shown {
+        bar: Bar,
+        menus: Vec<Retained<NSMenu>>,
+        before: Option<Retained<NSMenu>>,
+        wake: Box<dyn Fn()>,
+    }
+
+    thread_local! {
+        static TARGET: RefCell<Option<Retained<Target>>> = const { RefCell::new(None) };
+        static ASK: RefCell<Option<Ask>> = const { RefCell::new(None) };
+        static OPEN: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
+        static CHOICE: Cell<Option<isize>> = const { Cell::new(None) };
+        static DONE: RefCell<Option<Box<dyn FnOnce(Option<isize>)>>> = const { RefCell::new(None) };
+        static BAR: RefCell<Option<Shown>> = const { RefCell::new(None) };
+        static BAR_CHOICE: Cell<Option<isize>> = const { Cell::new(None) };
+        static TOOL_CHOICE: Cell<Option<isize>> = const { Cell::new(None) };
+        /// What is in the title bar's search field.
+        pub(super) static TYPED: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements, and Target doesn't implement Drop.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "MDMMenuTarget"]
+        pub(super) struct Target;
+
+        impl Target {
+            #[unsafe(method(popupChose:))]
+            fn popup_chose(&self, item: &NSMenuItem) {
+                CHOICE.set(Some(item.tag()));
+            }
+
+            #[unsafe(method(barChose:))]
+            fn bar_chose(&self, item: &NSMenuItem) {
+                BAR_CHOICE.set(Some(item.tag()));
+                wake();
+            }
+
+            /// A button of the title bar's toolbar, or an item of its menu.
+            #[unsafe(method(toolChose:))]
+            fn tool_chose(&self, sender: &AnyObject) {
+                // SAFETY: sent by an NSToolbarItem or an NSMenuItem; both have a tag.
+                TOOL_CHOICE.set(Some(unsafe { msg_send![sender, tag] }));
+                wake();
+            }
+
+            /// The title bar's search field: something was typed.
+            #[unsafe(method(searchTyped:))]
+            fn search_typed(&self, field: &AnyObject) {
+                // SAFETY: sent by an NSSearchField.
+                let text: Retained<NSString> = unsafe { msg_send![field, stringValue] };
+                TYPED.set(text.to_string());
+                wake();
+            }
+
+            /// NSControlTextEditingDelegate's: the keys left that field (`native_toolbar::follow`).
+            #[unsafe(method(controlTextDidEndEditing:))]
+            fn search_left(&self, _: &AnyObject) {
+                wake();
+            }
+
+            #[unsafe(method(openPopup:))]
+            fn open_popup(&self, _: Option<&AnyObject>) {
+                show_popup(self);
+            }
+
+            #[unsafe(method(popupDone:))]
+            fn popup_done(&self, _: Option<&AnyObject>) {
+                let done = DONE.with_borrow_mut(Option::take);
+                if let Some(done) = done {
+                    done(CHOICE.take());
+                }
+            }
+        }
+    );
+
+    define_class!(
+        // SAFETY: NSMenu may be subclassed (its documentation names performKeyEquivalent: to
+        // override), and MenuBar doesn't implement Drop.
+        #[unsafe(super(NSMenu))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "MDMMenuBar"]
+        struct MenuBar;
+
+        impl MenuBar {
+            /// The items show their shortcuts, which the windows answer themselves (app.rs, a
+            /// text box's Delete): AppKit would run them a second time, or in a text box's
+            /// place. Only the app's own menu's (Quit, Hide, Options) are the bar's.
+            #[unsafe(method(performKeyEquivalent:))]
+            fn perform_key_equivalent(&self, event: &NSEvent) -> Bool {
+                let own = event.modifierFlags().contains(NSEventModifierFlags::Command)
+                    && event
+                        .charactersIgnoringModifiers()
+                        .is_some_and(|c| ["q", "h", ","].contains(&c.to_string().as_str()));
+                if own {
+                    // SAFETY: NSMenu's own implementation, with this call's argument.
+                    unsafe { msg_send![super(self), performKeyEquivalent: event] }
+                } else if in_own_field() {
+                    let command = event.modifierFlags().contains(NSEventModifierFlags::Command);
+                    let sign = event.charactersIgnoringModifiers().map(|c| c.to_string());
+                    if edit_key(event) {
+                        Bool::YES
+                    } else if command
+                        && sign.is_some_and(|s| s.chars().all(|c| c.is_ascii_alphanumeric()))
+                    {
+                        // The window doesn't get the key to answer it.
+                        // SAFETY: as above.
+                        unsafe { msg_send![super(self), performKeyEquivalent: event] }
+                    } else {
+                        Bool::NO
+                    }
+                } else {
+                    Bool::NO
+                }
+            }
+        }
+    );
+
+    fn wake() {
+        BAR.with_borrow(|b| {
+            if let Some(b) = b {
+                (b.wake)();
+            }
+        });
+    }
+
+    /// Whether the keys are in a field of macOS's own (the title bar's search field).
+    fn in_own_field() -> bool {
+        let (Some(mtm), Some(text)) = (MainThreadMarker::new(), AnyClass::get(c"NSText")) else {
+            return false;
+        };
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        // SAFETY: on the main thread; NSApplication's and NSWindow's documented getters; each
+        // asked only when it is there.
+        unsafe {
+            let win: *mut AnyObject = msg_send![&*app, keyWindow];
+            if win.is_null() {
+                return false;
+            }
+            let first: *mut AnyObject = msg_send![win, firstResponder];
+            if first.is_null() {
+                return false;
+            }
+            let own: Bool = msg_send![first, isKindOfClass: text];
+            own.as_bool()
+        }
+    }
+
+    /// Such a field takes Copy, Paste and the like from an app's Edit menu, which MDM has none
+    /// of, and Cmd+W is its window's: done here. False: not one of these.
+    fn edit_key(event: &NSEvent) -> bool {
+        let held = event.modifierFlags() & NSEventModifierFlags::DeviceIndependentFlagsMask;
+        if held - NSEventModifierFlags::CapsLock != NSEventModifierFlags::Command {
+            return false;
+        }
+        let action = match event.charactersIgnoringModifiers().map(|c| c.to_string()) {
+            Some(c) if c == "a" => sel!(selectAll:),
+            Some(c) if c == "c" => sel!(copy:),
+            Some(c) if c == "v" => sel!(paste:),
+            Some(c) if c == "x" => sel!(cut:),
+            Some(c) if c == "z" => sel!(undo:),
+            Some(c) if c == "w" => sel!(performClose:),
+            _ => return false,
+        };
+        let Some(mtm) = MainThreadMarker::new() else {
+            return false;
+        };
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        // SAFETY: on the main thread; NSApplication's documented method, to whatever has the keys.
+        let done: Bool = unsafe {
+            msg_send![&*app, sendAction: action,
+                to: None::<&AnyObject>, from: None::<&AnyObject>]
+        };
+        done.as_bool()
+    }
+
+    pub(super) fn target(mtm: MainThreadMarker) -> Retained<Target> {
+        TARGET.with_borrow_mut(|t| {
+            t.get_or_insert_with(|| {
+                // SAFETY: a plain NSObject subclass without ivars.
+                unsafe { msg_send![Target::alloc(mtm), init] }
+            })
+            .clone()
+        })
+    }
+
+    /// `selector` of the target, on the run loop's next turn: after the frame being drawn, so a
+    /// menu's own event loop never runs inside one of winit's events.
+    fn next_turn(target: &Target, selector: Sel) {
+        // SAFETY: NSObject's documented method; the selectors take one object, here none.
+        unsafe {
+            let _: () = msg_send![target, performSelector: selector,
+                withObject: None::<&AnyObject>, afterDelay: 0.0f64];
+        }
+    }
+
+    pub(super) fn item(
+        mtm: MainThreadMarker,
+        text: &str,
+        key: Option<&Key>,
+        action: Option<Sel>,
+        target: Option<&Target>,
+        tag: isize,
+    ) -> Retained<NSMenuItem> {
+        let sign = key.map_or("", |k| k.sign.as_str());
+        // SAFETY: NSMenuItem's designated initializer; the actions are `Target`'s, or AppKit's
+        // own for the app menu's (sent up the responder chain, to no target).
+        let it = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc(),
+                &NSString::from_str(text),
+                action,
+                &NSString::from_str(sign),
+            )
+        };
+        if let Some(k) = key {
+            let mut held = NSEventModifierFlags::empty();
+            held.set(NSEventModifierFlags::Command, k.command);
+            held.set(NSEventModifierFlags::Shift, k.shift);
+            held.set(NSEventModifierFlags::Option, k.option);
+            it.setKeyEquivalentModifierMask(held);
+        }
+        // SAFETY: the target lives as long as the app (`TARGET`).
+        unsafe { it.setTarget(target.map(|t| t.as_ref())) };
+        it.setTag(tag);
+        it
+    }
+
+    /// Fill `menu` with `lines`, choosing one sending `action` to the target.
+    pub(super) fn fill(
+        mtm: MainThreadMarker,
+        menu: &NSMenu,
+        lines: &[Line],
+        action: Sel,
+        target: &Target,
+    ) {
+        menu.removeAllItems();
+        menu.setAutoenablesItems(false);
+        for line in lines {
+            let it = match line {
+                Line::Sep => NSMenuItem::separatorItem(mtm),
+                Line::Item {
+                    text,
+                    key,
+                    enabled,
+                    checked,
+                    tag,
+                } => {
+                    let it = item(mtm, text, key.as_ref(), Some(action), Some(target), *tag);
+                    it.setEnabled(*enabled);
+                    it.setState(isize::from(*checked));
+                    it
+                }
+                Line::Sub {
+                    text,
+                    enabled,
+                    lines,
+                } => {
+                    let it = item(mtm, text, None, None, None, 0);
+                    let sub = NSMenu::new(mtm);
+                    fill(mtm, &sub, lines, action, target);
+                    it.setSubmenu(Some(&sub));
+                    it.setEnabled(*enabled);
+                    it
+                }
+            };
+            menu.addItem(&it);
+        }
+    }
+
+    /// Whether two menus differ at most in what is greyed and checked.
+    pub(super) fn same_items(a: &[Line], b: &[Line]) -> bool {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(a, b)| match (a, b) {
+                (Line::Sep, Line::Sep) => true,
+                (
+                    Line::Item { text, key, tag, .. },
+                    Line::Item {
+                        text: t2,
+                        key: k2,
+                        tag: g2,
+                        ..
+                    },
+                ) => text == t2 && key == k2 && tag == g2,
+                (
+                    Line::Sub { text, lines, .. },
+                    Line::Sub {
+                        text: t2,
+                        lines: l2,
+                        ..
+                    },
+                ) => text == t2 && same_items(lines, l2),
+                _ => false,
+            })
+    }
+
+    /// Grey and check `menu`'s items as `lines` say: an open menu stays as it is under the
+    /// pointer.
+    pub(super) fn refresh(menu: &NSMenu, lines: &[Line]) {
+        for (i, line) in lines.iter().enumerate() {
+            let Some(it) = menu.itemAtIndex(i as isize) else {
+                return;
+            };
+            match line {
+                Line::Sep => {}
+                Line::Item {
+                    enabled, checked, ..
+                } => {
+                    it.setEnabled(*enabled);
+                    it.setState(isize::from(*checked));
+                }
+                Line::Sub { enabled, lines, .. } => {
+                    it.setEnabled(*enabled);
+                    if let Some(sub) = it.submenu() {
+                        refresh(&sub, lines);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Show a menu of `lines` with its top-left (from right to left: its top-right) at `at`, in
+    /// AppKit's points from the first screen's top-left corner, as soon as this frame is over.
+    /// `done` gets the chosen item's tag, or None when the menu closed without one. MDM's
+    /// windows go on drawing under it.
+    pub fn popup(
+        lines: Vec<Line>,
+        at: (f32, f32),
+        rtl: bool,
+        done: impl FnOnce(Option<isize>) + 'static,
+    ) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return done(None);
+        };
+        ASK.set(Some(Ask { lines, at, rtl }));
+        next_turn(&target(mtm), sel!(openPopup:));
+        // One closed under this one (`cancel`) answers before it is forgotten.
+        if let Some(before) = DONE.replace(Some(Box::new(done))) {
+            before(None);
+        }
+    }
+
+    /// Take the open menu off the screen, as Escape does.
+    pub fn cancel() {
+        ASK.set(None);
+        if let Some(open) = OPEN.with_borrow(Clone::clone) {
+            open.cancelTracking();
+        }
+    }
+
+    fn show_popup(target: &Target) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Some(ask) = ASK.take() else {
+            return;
+        };
+        let menu = NSMenu::new(mtm);
+        fill(mtm, &menu, &ask.lines, sel!(popupChose:), target);
+        CHOICE.set(None);
+        // SAFETY: on the main thread; NSScreen's, NSAppearance's and NSMenu's documented
+        // methods with their own types. The menu is held here while it is on the screen.
+        unsafe {
+            light(&menu);
+            let mut x = f64::from(ask.at.0);
+            if ask.rtl {
+                // NSUserInterfaceLayoutDirectionRightToLeft = 1.
+                let _: () = msg_send![&*menu, setUserInterfaceLayoutDirection: 1isize];
+                let size: NSSize = menu.size();
+                x -= size.width;
+            }
+            // AppKit counts from the first screen's bottom-left corner.
+            let mut height = 0.0;
+            if let Some(screens) = AnyClass::get(c"NSScreen") {
+                let all: *mut AnyObject = msg_send![screens, screens];
+                let first: *mut AnyObject = msg_send![all, firstObject];
+                if !first.is_null() {
+                    let frame: NSRect = msg_send![first, frame];
+                    height = frame.size.height;
+                }
+            }
+            OPEN.set(Some(menu.clone()));
+            let _: Bool = msg_send![&*menu,
+                popUpMenuPositioningItem: None::<&NSMenuItem>,
+                atLocation: NSPoint::new(x, height - f64::from(ask.at.1)),
+                inView: None::<&AnyObject>];
+            OPEN.set(None);
+        }
+        // The choice is sent as the menu closes: asked for after it.
+        next_turn(target, sel!(popupDone:));
+    }
+
+    /// Light or dark as the look is, whatever the system is.
+    ///
+    /// # Safety
+    /// On the main thread.
+    unsafe fn light(menu: &NSMenu) {
+        let Some(cls) = AnyClass::get(c"NSAppearance") else {
+            return;
+        };
+        let aqua = NSString::from_str(super::macos_appearance());
+        // SAFETY: documented methods; NSMenu takes an appearance since macOS 11, MDM's oldest.
+        unsafe {
+            let look: *mut AnyObject = msg_send![cls, appearanceNamed: &*aqua];
+            let _: () = msg_send![menu, setAppearance: look];
+        }
+    }
+
+    /// The tag chosen in the title bar's toolbar since the last call.
+    pub fn tool_choice() -> Option<isize> {
+        TOOL_CHOICE.take()
+    }
+
+    /// The item chosen in the menu bar since the last call.
+    pub fn bar_choice() -> Option<isize> {
+        BAR_CHOICE.take()
+    }
+
+    /// Put `bar` at the top of the screen, or bring it up to date there; None: the bar winit
+    /// made is back. `wake` asks for a frame, when an item is chosen.
+    pub fn set_bar(bar: Option<Bar>, wake: impl Fn() + 'static) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let target = target(mtm);
+        BAR.with_borrow_mut(|shown| match (bar, &mut *shown) {
+            (None, None) => {}
+            (None, Some(s)) => {
+                app.setMainMenu(s.before.as_deref());
+                *shown = None;
+            }
+            (Some(bar), Some(s))
+                if bar.app == s.bar.app
+                    && bar.menus.len() == s.bar.menus.len()
+                    && bar.menus.iter().zip(&s.bar.menus).all(|(a, b)| a.0 == b.0) =>
+            {
+                for (i, (_, lines)) in bar.menus.iter().enumerate() {
+                    let was = &s.bar.menus[i].1;
+                    if lines == was {
+                        continue;
+                    }
+                    if same_items(lines, was) {
+                        refresh(&s.menus[i], lines);
+                    } else {
+                        fill(mtm, &s.menus[i], lines, sel!(barChose:), &target);
+                    }
+                }
+                s.bar = bar;
+            }
+            (Some(bar), _) => {
+                let before = match shown.take() {
+                    Some(s) => s.before,
+                    None => app.mainMenu(),
+                };
+                // SAFETY: NSMenu's initializer, on the main thread.
+                let own: Retained<MenuBar> = unsafe { msg_send![MenuBar::alloc(mtm), init] };
+                add(mtm, &own, "", &app_menu(mtm, &app, &bar.app, &target));
+                let menus: Vec<_> = bar
+                    .menus
+                    .iter()
+                    .map(|(title, lines)| {
+                        let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title));
+                        fill(mtm, &menu, lines, sel!(barChose:), &target);
+                        add(mtm, &own, title, &menu);
+                        menu
+                    })
+                    .collect();
+                app.setMainMenu(Some(&own));
+                *shown = Some(Shown {
+                    bar,
+                    menus,
+                    before,
+                    wake: Box::new(wake),
+                });
+                tracing::info!("macOS: the menus are in the menu bar");
+            }
+        });
+    }
+
+    /// `menu` as the bar's next title.
+    fn add(mtm: MainThreadMarker, bar: &NSMenu, title: &str, menu: &NSMenu) {
+        let it = item(mtm, title, None, None, None, 0);
+        it.setSubmenu(Some(menu));
+        bar.addItem(&it);
+    }
+
+    /// The app's own menu, which macOS titles with the app's name: what every Mac app has there.
+    fn app_menu(
+        mtm: MainThreadMarker,
+        app: &objc2_app_kit::NSApplication,
+        texts: &AppMenu,
+        target: &Target,
+    ) -> Retained<NSMenu> {
+        let command = |sign: &str, option: bool| Key {
+            sign: sign.into(),
+            command: true,
+            option,
+            ..Key::default()
+        };
+        let menu = NSMenu::new(mtm);
+        let ours = |(text, tag): &(String, isize), key: Option<Key>| {
+            menu.addItem(&item(
+                mtm,
+                text,
+                key.as_ref(),
+                Some(sel!(barChose:)),
+                Some(target),
+                *tag,
+            ));
+        };
+        let system = |text: &str, key: Option<Key>, action: Sel| {
+            menu.addItem(&item(mtm, text, key.as_ref(), Some(action), None, 0));
+        };
+        let line = || menu.addItem(&NSMenuItem::separatorItem(mtm));
+        ours(&texts.about, None);
+        line();
+        ours(&texts.options, Some(command(",", false)));
+        line();
+        let services = NSMenu::new(mtm);
+        add(mtm, &menu, &texts.services, &services);
+        app.setServicesMenu(Some(&services));
+        line();
+        system(&texts.hide, Some(command("h", false)), sel!(hide:));
+        system(
+            &texts.hide_others,
+            Some(command("h", true)),
+            sel!(hideOtherApplications:),
+        );
+        system(&texts.show_all, None, sel!(unhideAllApplications:));
+        line();
+        system(&texts.quit, Some(command("q", false)), sel!(terminate:));
+        menu
+    }
+}
+
+/// macOS's own toolbar in the main window's title bar, for the Mac look (macmenu.rs, which knows
+/// what is in it): AppKit draws it, in the glass of the system it runs on. On the main thread
+/// only.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub mod native_toolbar {
+    use std::cell::{Cell, RefCell};
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
+    use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+    use objc2_app_kit::NSMenu;
+    use objc2_foundation::{NSArray, NSRect, NSSize, NSString};
+
+    use super::native_menu::{Line, TYPED, fill, item as line, refresh, same_items, target};
+
+    #[link(name = "AppKit", kind = "framework")]
+    unsafe extern "C" {
+        static NSToolbarSpaceItemIdentifier: &'static NSString;
+        static NSToolbarFlexibleSpaceItemIdentifier: &'static NSString;
+    }
+
+    /// One button.
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct Button {
+        /// What tells it from the others.
+        pub id: &'static str,
+        /// Its picture, an SVG in one colour, which takes the bar's ink.
+        pub svg: &'static str,
+        /// What it is called: its tip.
+        pub name: String,
+        pub enabled: bool,
+        /// What says which button was pressed.
+        pub tag: isize,
+        /// The menu it opens instead, and whether an arrow says so.
+        pub menu: Vec<Line>,
+        pub arrow: bool,
+        /// The search field that takes its place ([`begin_search`]) says this while it is empty.
+        pub field: Option<&'static str>,
+    }
+
+    /// A button in the bar: as it was last set, and AppKit's own of it.
+    struct Made {
+        button: Button,
+        item: Retained<AnyObject>,
+        menu: Option<Retained<NSMenu>>,
+    }
+
+    /// The search field's item and the button it takes the place of; one of them is hidden.
+    #[derive(Clone)]
+    struct Search {
+        button: Retained<AnyObject>,
+        field: Retained<AnyObject>,
+    }
+
+    /// The bar in the window.
+    struct Shown {
+        /// The window (its address, only compared).
+        win: usize,
+        groups: Vec<Vec<&'static str>>,
+        made: Vec<Made>,
+        search: Option<Search>,
+        /// The width of the room before the title.
+        lead: Retained<AnyObject>,
+        lead_at: f64,
+        _bar: Retained<AnyObject>,
+        _delegate: Retained<Delegate>,
+    }
+
+    /// The search field: its button instead, asked for, or with the keys in it since.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Field {
+        Shut,
+        Asked,
+        Open,
+    }
+
+    thread_local! {
+        static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
+        static FIELD: Cell<Field> = const { Cell::new(Field::Shut) };
+        /// The bar's items by name, for its delegate, which AppKit asks while the bar is set.
+        static ITEMS: RefCell<Vec<(Retained<NSString>, Option<Retained<AnyObject>>)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements, and Delegate doesn't implement Drop.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "MDMToolbarDelegate"]
+        struct Delegate;
+
+        /// NSToolbarDelegate's methods.
+        impl Delegate {
+            #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
+            fn default_items(&self, _: &AnyObject) -> Retained<NSArray<NSString>> {
+                names()
+            }
+
+            #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
+            fn allowed_items(&self, _: &AnyObject) -> Retained<NSArray<NSString>> {
+                names()
+            }
+
+            #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
+            fn item(&self, _: &AnyObject, id: &NSString, _: Bool) -> Option<Retained<AnyObject>> {
+                ITEMS.with_borrow(|all| all.iter().find(|(n, _)| &**n == id)?.1.clone())
+            }
+        }
+    );
+
+    fn names() -> Retained<NSArray<NSString>> {
+        ITEMS.with_borrow(|all| {
+            NSArray::from_retained_slice(&all.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>())
+        })
+    }
+
+    /// The room between the window's own buttons and its title is AppKit's; the title starts
+    /// here, in the screen's points from the window's side.
+    const TITLE_AT: f64 = 100.0;
+    /// A picture's side.
+    const PICTURE: f64 = 19.0;
+
+    /// `svg` as a button's picture.
+    ///
+    /// # Safety
+    /// On the main thread.
+    unsafe fn picture(svg: &str) -> Option<Retained<AnyObject>> {
+        // SAFETY: NSData copies the bytes; NSImage's initializer and setters with their own
+        // types; `alloc` and `init` are balanced by `Retained`.
+        unsafe {
+            let data: *mut AnyObject = msg_send![AnyClass::get(c"NSData")?,
+                dataWithBytes: svg.as_ptr().cast::<std::ffi::c_void>(), length: svg.len()];
+            let image: *mut AnyObject = msg_send![AnyClass::get(c"NSImage")?, alloc];
+            let image: *mut AnyObject = msg_send![image, initWithData: data];
+            let image = Retained::from_raw(image)?;
+            let _: () = msg_send![&*image, setSize: NSSize::new(PICTURE, PICTURE)];
+            let _: () = msg_send![&*image, setTemplate: Bool::YES];
+            Some(image)
+        }
+    }
+
+    /// Give `item` what `b` says of its looks.
+    ///
+    /// # Safety
+    /// On the main thread, `item` an NSToolbarItem.
+    unsafe fn dress(item: &AnyObject, b: &Button) {
+        // SAFETY: the caller's; NSToolbarItem's documented setters with their own types.
+        unsafe {
+            if let Some(image) = picture(b.svg) {
+                let _: () = msg_send![item, setImage: &*image];
+            }
+            let name = NSString::from_str(&b.name);
+            let _: () = msg_send![item, setLabel: &*name];
+            let _: () = msg_send![item, setPaletteLabel: &*name];
+            let _: () = msg_send![item, setToolTip: &*name];
+            let _: () = msg_send![item, setEnabled: Bool::new(b.enabled)];
+            let line: Option<Retained<AnyObject>> = msg_send![item, menuFormRepresentation];
+            if let Some(line) = line.filter(|_| b.menu.is_empty()) {
+                let _: () = msg_send![&*line, setTitle: &*name];
+            }
+        }
+    }
+
+    /// `b` as a new item.
+    fn make(mtm: MainThreadMarker, b: &Button) -> Option<Made> {
+        let class = if b.menu.is_empty() {
+            c"NSToolbarItem"
+        } else {
+            c"NSMenuToolbarItem"
+        };
+        let to = target(mtm);
+        // SAFETY: on the main thread; NSToolbarItem's designated initializer and documented
+        // setters with their own types; the target lives as long as the app.
+        unsafe {
+            let item: *mut AnyObject = msg_send![AnyClass::get(class)?, alloc];
+            let item: *mut AnyObject =
+                msg_send![item, initWithItemIdentifier: &*NSString::from_str(b.id)];
+            let item = Retained::from_raw(item)?;
+            let _: () = msg_send![&*item, setAutovalidates: Bool::NO];
+            let _: () = msg_send![&*item, setBordered: Bool::YES];
+            let _: () = msg_send![&*item, setTag: b.tag];
+            let menu = if b.menu.is_empty() {
+                let _: () = msg_send![&*item, setTarget: &*to];
+                let action = sel!(toolChose:);
+                let _: () = msg_send![&*item, setAction: action];
+                // In the menu of what a narrow window has no room for: AppKit's own line for it
+                // has no tag.
+                let line = line(mtm, &b.name, None, Some(action), Some(&to), b.tag);
+                let _: () = msg_send![&*item, setMenuFormRepresentation: &*line];
+                None
+            } else {
+                let menu = NSMenu::new(mtm);
+                fill(mtm, &menu, &b.menu, sel!(toolChose:), &to);
+                let _: () = msg_send![&*item, setMenu: &*menu];
+                let _: () = msg_send![&*item, setShowsIndicator: Bool::new(b.arrow)];
+                Some(menu)
+            };
+            dress(&item, b);
+            Some(Made {
+                button: b.clone(),
+                item,
+                menu,
+            })
+        }
+    }
+
+    /// The search field, hidden until it is asked for.
+    ///
+    /// # Safety
+    /// On the main thread.
+    unsafe fn field(
+        mtm: MainThreadMarker,
+        id: &NSString,
+        hint: &str,
+    ) -> Option<Retained<AnyObject>> {
+        // SAFETY: the caller's; NSToolbarItem's designated initializer, NSSearchToolbarItem's and
+        // NSSearchField's documented setters with their own types; the target, the field's
+        // delegate too, lives as long as the app.
+        unsafe {
+            let item: *mut AnyObject = msg_send![AnyClass::get(c"NSSearchToolbarItem")?, alloc];
+            let item: *mut AnyObject = msg_send![item, initWithItemIdentifier: id];
+            let item = Retained::from_raw(item)?;
+            let _: () = msg_send![&*item, setPreferredWidthForSearchField: 220.0f64];
+            let field: Retained<AnyObject> = msg_send![&*item, searchField];
+            let hint = NSString::from_str(crate::i18n::t(hint));
+            let _: () = msg_send![&*field, setPlaceholderString: &*hint];
+            let _: () = msg_send![&*field, setSendsSearchStringImmediately: Bool::YES];
+            let _: () = msg_send![&*field, setSendsWholeSearchString: Bool::NO];
+            let to = target(mtm);
+            let _: () = msg_send![&*field, setTarget: &*to];
+            let _: () = msg_send![&*field, setAction: sel!(searchTyped:)];
+            let _: () = msg_send![&*field, setDelegate: &*to];
+            hide(&item, true);
+            Some(item)
+        }
+    }
+
+    /// Show or hide `item` where macOS can (15 on; before that both are there).
+    ///
+    /// # Safety
+    /// On the main thread, `item` an NSToolbarItem.
+    unsafe fn hide(item: &AnyObject, hidden: bool) {
+        // SAFETY: the caller's; asked whether it has the setter first.
+        unsafe {
+            let can: Bool = msg_send![item, respondsToSelector: sel!(setHidden:)];
+            if can.as_bool() {
+                let _: () = msg_send![item, setHidden: Bool::new(hidden)];
+            }
+        }
+    }
+
+    fn search() -> Option<Search> {
+        SHOWN.with_borrow(|s| s.as_ref()?.search.clone())
+    }
+
+    /// Put the search field in its button's place, with the keys in it.
+    pub fn begin_search() {
+        if let Some(s) = search() {
+            FIELD.set(Field::Asked);
+            // SAFETY: on the main thread (the bar is there), items made here.
+            unsafe {
+                hide(&s.button, true);
+                hide(&s.field, false);
+                let _: () = msg_send![&*s.field, beginSearchInteraction];
+            }
+        }
+    }
+
+    /// What is in the search field.
+    pub fn typed() -> String {
+        TYPED.with_borrow(Clone::clone)
+    }
+
+    /// Nothing is looked for any more: the search field is empty, its button in its place.
+    pub fn clear_search() {
+        TYPED.take();
+        if let (Some(s), Some(win)) = (search(), super::macos_titled_window(crate::MAIN_TITLE)) {
+            // SAFETY: on the main thread (the bar is there), an item made here.
+            unsafe {
+                let field: Retained<AnyObject> = msg_send![&*s.field, searchField];
+                let _: () = msg_send![&*field, setStringValue: &*NSString::from_str("")];
+            }
+            shut(win);
+        }
+    }
+
+    /// A click in the window's content: the search field, if it is there and empty, gives its
+    /// place back to its button.
+    pub fn leave_search() {
+        if FIELD.get() != Field::Shut
+            && TYPED.with_borrow(String::is_empty)
+            && let Some(win) = super::macos_titled_window(crate::MAIN_TITLE)
+        {
+            shut(win);
+        }
+    }
+
+    /// Each frame: the search field takes the keys once it is there, and is left
+    /// ([`leave_search`]) when they go elsewhere (another window or app, Escape).
+    fn follow(win: *mut AnyObject) {
+        let state = FIELD.get();
+        let Some(s) = search().filter(|_| state != Field::Shut) else {
+            return;
+        };
+        // SAFETY: on the main thread, `win` a window of ours and an item made here; documented
+        // methods with their own types.
+        let (editing, key) = unsafe {
+            let field: Retained<AnyObject> = msg_send![&*s.field, searchField];
+            let editor: *mut AnyObject = msg_send![&*field, currentEditor];
+            if editor.is_null() && state == Field::Asked {
+                let _: Bool = msg_send![win, makeFirstResponder: &*field];
+            }
+            let editor: *mut AnyObject = msg_send![&*field, currentEditor];
+            let key: Bool = msg_send![win, isKeyWindow];
+            (!editor.is_null(), key.as_bool() || crate::test_active())
+        };
+        if editing && key {
+            FIELD.set(Field::Open);
+        } else if state == Field::Open {
+            leave_search();
+        }
+    }
+
+    /// The button in the search field's place, and the keys back in the window's content unless
+    /// something else took them.
+    fn shut(win: *mut AnyObject) {
+        FIELD.set(Field::Shut);
+        let Some(s) = search() else {
+            return;
+        };
+        // SAFETY: as `follow`'s.
+        unsafe {
+            let _: () = msg_send![&*s.field, endSearchInteraction];
+            hide(&s.field, true);
+            hide(&s.button, false);
+            let field: Retained<AnyObject> = msg_send![&*s.field, searchField];
+            let editor: *mut AnyObject = msg_send![&*field, currentEditor];
+            let first: *mut AnyObject = msg_send![win, firstResponder];
+            if first.is_null() || first == win || !editor.is_null() {
+                let content: *mut AnyObject = msg_send![win, contentView];
+                let _: Bool = msg_send![win, makeFirstResponder: content];
+            }
+        }
+    }
+
+    /// The room before the title: an item with nothing in it, and what sets its width.
+    ///
+    /// # Safety
+    /// On the main thread.
+    unsafe fn lead(id: &NSString) -> Option<(Retained<AnyObject>, Retained<AnyObject>)> {
+        // SAFETY: the caller's; documented initializers and setters with their own types.
+        unsafe {
+            let view: Option<Retained<AnyObject>> = msg_send![AnyClass::get(c"NSView")?, new];
+            let view = view?;
+            let _: () = msg_send![&*view, setTranslatesAutoresizingMaskIntoConstraints: Bool::NO];
+            let of = |anchor: Retained<AnyObject>, to: f64| {
+                let c: Option<Retained<AnyObject>> =
+                    msg_send![&*anchor, constraintEqualToConstant: to];
+                if let Some(c) = &c {
+                    let _: () = msg_send![&**c, setActive: Bool::YES];
+                }
+                c
+            };
+            let width = of(msg_send![&*view, widthAnchor], 0.0)?;
+            of(msg_send![&*view, heightAnchor], 10.0)?;
+            let item: *mut AnyObject = msg_send![AnyClass::get(c"NSToolbarItem")?, alloc];
+            let item: *mut AnyObject = msg_send![item, initWithItemIdentifier: id];
+            let item = Retained::from_raw(item)?;
+            let _: () = msg_send![&*item, setView: &*view];
+            let _: () = msg_send![&*item, setBordered: Bool::NO];
+            // Before the title.
+            let _: () = msg_send![&*item, setNavigational: Bool::YES];
+            Some((item, width))
+        }
+    }
+
+    /// Put `bar` in `win`'s title bar, or take the one there away: the window keeps its top-left
+    /// corner and its content's size (its saved place, else a window lower at every start).
+    ///
+    /// # Safety
+    /// On the main thread, `win` one of NSApp's windows.
+    unsafe fn put(win: *mut AnyObject, bar: Option<&AnyObject>) {
+        /// NSWindowStyleMaskFullScreen.
+        const FULL_SCREEN: usize = 1 << 14;
+        // SAFETY: the caller's; NSWindow's documented getters and setters with their own types.
+        unsafe {
+            let style: usize = msg_send![win, styleMask];
+            let zoomed: Bool = msg_send![win, isZoomed];
+            let before: NSRect = msg_send![win, frame];
+            let content: NSRect = msg_send![win, contentRectForFrameRect: before];
+            let _: () = msg_send![win, setToolbar: bar];
+            // NSWindowToolbarStyleAutomatic = 0, NSWindowToolbarStyleUnified = 3.
+            let _: () = msg_send![win, setToolbarStyle: if bar.is_some() { 3isize } else { 0 }];
+            if style & FULL_SCREEN != 0 {
+                return;
+            }
+            let mut frame = before;
+            if !zoomed.as_bool() {
+                let inside: NSRect = msg_send![win, contentRectForFrameRect: before];
+                frame.size.height += content.size.height - inside.size.height;
+                frame.origin.y -= frame.size.height - before.size.height;
+            }
+            let _: () = msg_send![win, setFrame: frame, display: Bool::YES];
+        }
+    }
+
+    /// The bar of `groups`, each group's buttons in one piece of glass where they have no menu
+    /// of their own, at the main window's trailing end; the window's title starts `title_at`
+    /// (the screen's points) from its side. None: no bar. Each frame: cheap while nothing
+    /// changed.
+    pub fn set(groups: Option<&[Vec<Button>]>, title_at: f32) {
+        let (Some(mtm), Some(win)) = (
+            MainThreadMarker::new(),
+            super::macos_titled_window(crate::MAIN_TITLE),
+        ) else {
+            return;
+        };
+        let Some(groups) = groups else {
+            if SHOWN.with_borrow(Option::is_some) {
+                clear_search();
+                SHOWN.take();
+                // SAFETY: on the main thread, a window of ours.
+                unsafe { put(win, None) };
+            }
+            return;
+        };
+        let ids: Vec<Vec<&str>> = groups
+            .iter()
+            .map(|g| g.iter().map(|b| b.id).collect())
+            .collect();
+        let there = SHOWN.with_borrow(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.win == win as usize && s.groups == ids)
+        });
+        if !there {
+            let made: Option<Vec<Made>> = groups.iter().flatten().map(|b| make(mtm, b)).collect();
+            let lead_id = NSString::from_str("mdm-lead");
+            // SAFETY: on the main thread; the two names are AppKit's constants; NSToolbar's
+            // initializer and documented setters with their own types; the delegate, which the
+            // bar doesn't keep, is kept beside it.
+            unsafe {
+                let (Some(made), Some((room, lead))) = (made, lead(&lead_id)) else {
+                    return;
+                };
+                let mut items = vec![
+                    (lead_id, Some(room)),
+                    (NSToolbarFlexibleSpaceItemIdentifier.into(), None),
+                ];
+                let mut each = made.iter();
+                let mut search = None;
+                for (k, g) in groups.iter().enumerate() {
+                    if k > 0 {
+                        items.push((NSToolbarSpaceItemIdentifier.into(), None));
+                    }
+                    for m in each.by_ref().take(g.len()) {
+                        items.push((NSString::from_str(m.button.id), Some(m.item.clone())));
+                        let id = NSString::from_str("mdm-search");
+                        if let Some(field) = m.button.field.and_then(|h| field(mtm, &id, h)) {
+                            items.push((id, Some(field.clone())));
+                            search = Some(Search {
+                                button: m.item.clone(),
+                                field,
+                            });
+                        }
+                    }
+                }
+                // A new bar's field is empty.
+                TYPED.take();
+                FIELD.set(Field::Shut);
+                ITEMS.set(items);
+                let delegate: Retained<Delegate> = msg_send![Delegate::alloc(mtm), init];
+                let Some(class) = AnyClass::get(c"NSToolbar") else {
+                    return;
+                };
+                let bar: *mut AnyObject = msg_send![class, alloc];
+                let bar: *mut AnyObject =
+                    msg_send![bar, initWithIdentifier: &*NSString::from_str("mdm-main")];
+                let Some(bar) = Retained::from_raw(bar) else {
+                    return;
+                };
+                let _: () = msg_send![&*bar, setDelegate: &*delegate];
+                let _: () = msg_send![&*bar, setAllowsUserCustomization: Bool::NO];
+                // NSToolbarDisplayModeIconOnly = 2; a right-click offers no other (macOS 15 on).
+                let _: () = msg_send![&*bar, setDisplayMode: 2usize];
+                let can: Bool = msg_send![&*bar,
+                    respondsToSelector: sel!(setAllowsDisplayModeCustomization:)];
+                if can.as_bool() {
+                    let _: () = msg_send![&*bar, setAllowsDisplayModeCustomization: Bool::NO];
+                }
+                put(win, Some(&bar));
+                SHOWN.set(Some(Shown {
+                    win: win as usize,
+                    groups: ids,
+                    made,
+                    search,
+                    lead,
+                    lead_at: 0.0,
+                    _bar: bar,
+                    _delegate: delegate,
+                }));
+            }
+            tracing::info!("macOS: the toolbar is in the title bar");
+        }
+        follow(win);
+        SHOWN.with_borrow_mut(|shown| {
+            let Some(s) = shown else {
+                return;
+            };
+            let at = (f64::from(title_at) - TITLE_AT).max(0.0).round();
+            if s.lead_at != at {
+                // SAFETY: an NSLayoutConstraint, its constant a CGFloat.
+                let _: () = unsafe { msg_send![&*s.lead, setConstant: at] };
+                s.lead_at = at;
+            }
+            for (m, b) in s.made.iter_mut().zip(groups.iter().flatten()) {
+                if let Some(menu) = m.menu.as_ref().filter(|_| m.button.menu != b.menu) {
+                    if same_items(&m.button.menu, &b.menu) {
+                        refresh(menu, &b.menu);
+                    } else {
+                        fill(mtm, menu, &b.menu, sel!(toolChose:), &target(mtm));
+                    }
+                    m.button.menu.clone_from(&b.menu);
+                }
+                if m.button != *b {
+                    // SAFETY: on the main thread, an NSToolbarItem made here.
+                    unsafe { dress(&m.item, b) };
+                    m.button = b.clone();
+                }
+            }
+        });
+    }
+}
+
+/// macOS: the main window has the sidebar's material under it ([`macos_dress`]).
+#[cfg(target_os = "macos")]
+static MAIN_GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// macOS: whether MDM leaves the main window see-through where it has nothing of its own, for
+/// the material under it (maclook.rs `glass`).
+#[cfg(target_os = "macos")]
+pub fn macos_main_glass() -> bool {
+    MAIN_GLASS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// macOS: the Mac look (maclook.rs) on every window of MDM's, `window` its background colour, or
+/// None for AppKit's own bar back (another theme). The title bar takes the window's colour, with
+/// no line under it, so the bar and what is below it are one surface; and the main window gets
+/// the material macOS gives sidebars, what is behind it blurred ([`macos_material`]). Its
+/// buttons, title, dragging and resizing stay AppKit's. Each frame (lib.rs); a window is
+/// dressed once.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn macos_dress(window: Option<egui::Color32>) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use std::sync::atomic::Ordering;
+    /// NSWindowStyleMaskTitled, and NSWindowStyleMaskFullSizeContentView (a drawn look's).
+    const TITLED: usize = 1;
+    const FULL_SIZE_CONTENT_VIEW: usize = 1 << 15;
+    let Some(app) = ns_app() else {
+        return;
+    };
+    let main = macos_titled_window(crate::MAIN_TITLE);
+    // Another of the look's two colours: every window is dressed again.
+    thread_local!(static WORN: std::cell::Cell<(Option<egui::Color32>, bool)> = const { std::cell::Cell::new((None, false)) });
+    let worn = (window, paper::wanted());
+    let anew = WORN.replace(worn) != worn;
+    // SAFETY: on the main thread (`ns_app`); NSApp's windows, winit's own only (their class),
+    // NSWindow's documented setters with their own types (BOOL, the separator's style an
+    // NSInteger, the background an NSColor).
+    unsafe {
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = msg_send![windows, count];
+        for i in 0..count {
+            let win: *mut AnyObject = msg_send![windows, objectAtIndex: i];
+            if win.is_null() || !(*win).class().name().to_string_lossy().contains("Winit") {
+                continue;
+            }
+            let style: usize = msg_send![win, styleMask];
+            if style & TITLED == 0 || style & FULL_SIZE_CONTENT_VIEW != 0 {
+                continue;
+            }
+            if anew && main == Some(win) {
+                macos_material(win, None);
+            }
+            let glass = main == Some(win) && macos_material(win, window);
+            if main == Some(win) {
+                MAIN_GLASS.store(glass, Ordering::Relaxed);
+            }
+            let dressed: Bool = msg_send![win, titlebarAppearsTransparent];
+            if dressed.as_bool() == window.is_some() && !anew {
+                continue;
+            }
+            let Some(colours) = AnyClass::get(c"NSColor") else {
+                return;
+            };
+            // The material is AppKit's own background view's: a colour of ours would take it away.
+            let background: *mut AnyObject = match window.filter(|_| !glass) {
+                Some(c) => macos_colour(c, 1.0),
+                None => msg_send![colours, windowBackgroundColor],
+            };
+            if !background.is_null() {
+                let _: () = msg_send![win, setBackgroundColor: background];
+            }
+            // NSTitlebarSeparatorStyleAutomatic = 0, NSTitlebarSeparatorStyleNone = 1.
+            let _: () = msg_send![win, setTitlebarSeparatorStyle: isize::from(window.is_some())];
+            let _: () = msg_send![win, setTitlebarAppearsTransparent: Bool::new(window.is_some())];
+        }
+    }
+}
+
+/// macOS: window `title`'s own title bar in `colour`, where its inside is not the look's one
+/// colour (macoptions.rs). Once [`macos_dress`] has dressed it; true then, not to be asked again.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn macos_bar(title: &str, colour: egui::Color32) -> bool {
+    use objc2::msg_send;
+    use objc2::runtime::Bool;
+    let Some(win) = macos_titled_window(title) else {
+        return false;
+    };
+    // SAFETY: on the main thread and a window of NSApp's (`macos_titled_window`), NSWindow's
+    // documented getter and setter with their own types.
+    unsafe {
+        let dressed: Bool = msg_send![win, titlebarAppearsTransparent];
+        let background = macos_colour(colour, 1.0);
+        if !dressed.as_bool() || background.is_null() {
+            return false;
+        }
+        let _: () = msg_send![win, setBackgroundColor: background];
+    }
+    true
+}
+
+/// The main window (its address, only compared) and what it is called while its title bar says
+/// something else than [`crate::MAIN_TITLE`] ([`macos_name_main`]).
+#[cfg(target_os = "macos")]
+struct MainName {
+    win: usize,
+    name: String,
+}
+
+#[cfg(target_os = "macos")]
+thread_local! {
+    static MAIN_NAME: std::cell::RefCell<Option<MainName>> = const { std::cell::RefCell::new(None) };
+}
+
+/// macOS: the main window is called `name`, in its title bar, the Dock, Mission Control and to a
+/// screen reader, or [`crate::MAIN_TITLE`] again (None). The rest of MDM goes on finding the
+/// window by that title ([`is_renamed_main`]). Each frame: cheap while nothing changed.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn macos_name_main(name: Option<&str>) {
+    use objc2::msg_send;
+    use objc2_foundation::NSString;
+    if name.is_none() && MAIN_NAME.with_borrow(Option::is_none) {
+        return;
+    }
+    let Some(win) = macos_titled_window(crate::MAIN_TITLE) else {
+        return;
+    };
+    MAIN_NAME.with_borrow_mut(|named| {
+        if named
+            .as_ref()
+            .is_some_and(|n| n.win == win as usize && Some(n.name.as_str()) == name)
+        {
+            return;
+        }
+        let shown = NSString::from_str(&crate::i18n::os_text(name.unwrap_or(crate::MAIN_TITLE)));
+        // Before the title changes: the window is looked for by it.
+        *named = name.map(|name| MainName {
+            win: win as usize,
+            name: name.to_owned(),
+        });
+        // SAFETY: on the main thread (`macos_titled_window` finds windows only there); `win` is
+        // a window of ours, its title an NSString it copies.
+        unsafe {
+            let _: () = msg_send![win, setTitle: &*shown];
+        }
+    });
+}
+
+/// macOS: whether `win` is the main window under another name ([`macos_name_main`]).
+#[cfg(target_os = "macos")]
+fn is_renamed_main(win: *mut objc2::runtime::AnyObject) -> bool {
+    // Asked while a name is being set too: no other window is under that one.
+    MAIN_NAME.with(|n| {
+        n.try_borrow()
+            .is_ok_and(|n| n.as_ref().is_some_and(|n| n.win == win as usize))
+    })
+}
+
+/// macOS: `c` as an NSColor (sRGB) at `alpha`, autoreleased; null if AppKit has none.
+///
+/// # Safety
+/// On the main thread, inside an autorelease pool (AppKit's own, around each event).
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+unsafe fn macos_colour(c: egui::Color32, alpha: f64) -> *mut objc2::runtime::AnyObject {
+    use objc2::msg_send;
+    use objc2::runtime::AnyClass;
+    let Some(colours) = AnyClass::get(c"NSColor") else {
+        return std::ptr::null_mut();
+    };
+    let [r, g, b] = [c.r(), c.g(), c.b()].map(|v| f64::from(v) / 255.0);
+    // SAFETY: NSColor's documented class method, its arguments CGFloats.
+    unsafe { msg_send![colours, colorWithSRGBRed: r, green: g, blue: b, alpha: alpha] }
+}
+
+/// The name of the material's view ([`macos_material`]).
+#[cfg(target_os = "macos")]
+const MATERIAL: &str = "mdm-material";
+
+/// macOS: the background view AppKit gives window `win`, and the sidebar's material in it, if
+/// it is there ([`macos_material`]); None where the window has no such view.
+///
+/// # Safety
+/// On the main thread, `win` one of NSApp's windows.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+unsafe fn macos_backing(
+    win: *mut objc2::runtime::AnyObject,
+) -> Option<(
+    *mut objc2::runtime::AnyObject,
+    Option<*mut objc2::runtime::AnyObject>,
+)> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2_foundation::NSString;
+    let effect = AnyClass::get(c"NSVisualEffectView")?;
+    // SAFETY: the caller's; NSView's documented getters with their own types.
+    unsafe {
+        let content: *mut AnyObject = msg_send![win, contentView];
+        if content.is_null() {
+            return None;
+        }
+        let frame: *mut AnyObject = msg_send![content, superview];
+        if frame.is_null() {
+            return None;
+        }
+        let views: *mut AnyObject = msg_send![frame, subviews];
+        let under: *mut AnyObject = msg_send![views, firstObject];
+        if under.is_null() {
+            return None;
+        }
+        let backing: Bool = msg_send![under, isKindOfClass: effect];
+        if !backing.as_bool() {
+            return None;
+        }
+        let own: *mut AnyObject = msg_send![under, subviews];
+        let n: usize = msg_send![own, count];
+        let name = NSString::from_str(MATERIAL);
+        let ours = (0..n).find_map(|k| {
+            let v: *mut AnyObject = msg_send![own, objectAtIndex: k];
+            let id: *mut AnyObject = msg_send![v, identifier];
+            if id.is_null() {
+                return None;
+            }
+            let same: Bool = msg_send![id, isEqualToString: &*name];
+            same.as_bool().then_some(v)
+        });
+        Some((under, ours))
+    }
+}
+
+/// The main window's page ([`macos_page`]): the window (its address, only compared), where the
+/// page starts and how wide its line is, its colour, and the two views.
+#[cfg(target_os = "macos")]
+struct Page {
+    win: usize,
+    at: (f64, f64),
+    fill: egui::Color32,
+    views: [objc2::rc::Retained<objc2::runtime::AnyObject>; 2],
+}
+
+/// macOS: the main window's page beside its sidebar, from `at` (the screen's points from the
+/// window's leading side) to its other side and as high as the window, its title bar too: of
+/// colour `fill`, with a thin `line` where it meets the sidebar. It lies on the sidebar's
+/// material ([`macos_material`]), under what MDM draws. None takes it away. Each frame: cheap
+/// while nothing changed.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn macos_page(at: Option<f32>, fill: egui::Color32, line: egui::Color32) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    thread_local!(static PAGE: std::cell::RefCell<Option<Page>> = const { std::cell::RefCell::new(None) });
+    PAGE.with_borrow_mut(|page| {
+        let Some(at) = at else {
+            if let Some(old) = page.take() {
+                for v in &old.views {
+                    // SAFETY: on the main thread, where the views were made; NSView's method.
+                    let _: () = unsafe { msg_send![&**v, removeFromSuperview] };
+                }
+            }
+            return;
+        };
+        let Some(win) = macos_titled_window(crate::MAIN_TITLE) else {
+            return;
+        };
+        // SAFETY: on the main thread (`macos_titled_window` finds windows only there); `win` is
+        // a window of ours; NSWindow's, NSView's and NSBox's documented methods with their own
+        // types; the two views are kept by the material's view and by `PAGE`.
+        unsafe {
+            let scale: f64 = msg_send![win, backingScaleFactor];
+            let at = (
+                (f64::from(at) * scale).round() / scale,
+                1.0 / scale.max(1.0),
+            );
+            let Some((_, Some(material))) = macos_backing(win) else {
+                return;
+            };
+            // Made on the material that is there now: another look brings its own.
+            let made = page.as_ref().is_some_and(|p| {
+                let on: *mut AnyObject = msg_send![&*p.views[0], superview];
+                p.win == win as usize && on == material && p.fill == fill
+            });
+            if made && page.as_ref().is_some_and(|p| p.at == at) {
+                return;
+            }
+            if !made {
+                for v in page.take().iter().flat_map(|p| &p.views) {
+                    let _: () = msg_send![&**v, removeFromSuperview];
+                }
+                let Some(boxes) = AnyClass::get(c"NSBox") else {
+                    return;
+                };
+                let make = |colour| -> Option<Retained<AnyObject>> {
+                    let v: Option<Retained<AnyObject>> = msg_send![boxes, new];
+                    let v = v?;
+                    // NSBoxCustom = 4: a plain coloured rectangle.
+                    let _: () = msg_send![&*v, setBoxType: 4usize];
+                    let _: () = msg_send![&*v, setBorderWidth: 0.0f64];
+                    let _: () = msg_send![&*v, setFillColor: macos_colour(colour, 1.0)];
+                    let _: () = msg_send![material, addSubview: &*v];
+                    Some(v)
+                };
+                let (Some(under), Some(edge)) = (make(fill), make(line)) else {
+                    return;
+                };
+                *page = Some(Page {
+                    win: win as usize,
+                    at,
+                    fill,
+                    views: [under, edge],
+                });
+            }
+            let Some(p) = page else {
+                return;
+            };
+            p.at = at;
+            let all: NSRect = msg_send![material, bounds];
+            let (x, thin) = at;
+            let (wide, high) = (all.size.width, all.size.height);
+            let rtl = crate::i18n::rtl();
+            let place = |x: f64, w: f64| {
+                let x = if rtl { wide - x - w } else { x };
+                NSRect::new(NSPoint::new(x, 0.0), NSSize::new(w, high))
+            };
+            // NSViewMinXMargin = 1, NSViewWidthSizable = 2, NSViewMaxXMargin = 4,
+            // NSViewHeightSizable = 16.
+            for (v, rect, mask) in [
+                (&p.views[0], place(x, (wide - x).max(0.0)), 2 | 16usize),
+                (
+                    &p.views[1],
+                    place(x - thin, thin),
+                    16 | if rtl { 1 } else { 4 },
+                ),
+            ] {
+                let _: () = msg_send![&**v, setFrame: rect];
+                let _: () = msg_send![&**v, setAutoresizingMask: mask];
+            }
+        }
+    });
+}
+
+/// macOS: the material of a sidebar under everything window `win` draws, under a thin coat of
+/// `tint` (the look's colour, so the text on it reads whatever is behind the window); taken off
+/// for None. It lies in the background view AppKit gives a titled window: a view of ours beside
+/// that one made macOS 27 put the title over the window's buttons. Whether it is there now;
+/// false too where the window has no such view (the caller keeps to a solid colour).
+///
+/// # Safety
+/// On the main thread, `win` one of NSApp's windows.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+unsafe fn macos_material(win: *mut objc2::runtime::AnyObject, tint: Option<egui::Color32>) -> bool {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSRect, NSString};
+    let (Some(effect), Some(boxes)) = (
+        AnyClass::get(c"NSVisualEffectView"),
+        AnyClass::get(c"NSBox"),
+    ) else {
+        return false;
+    };
+    // SAFETY: the caller's; NSView's and NSVisualEffectView's documented getters and setters with
+    // their own types; the two views made here are given to a superview, which keeps them, and
+    // released once.
+    unsafe {
+        let Some((under, ours)) = macos_backing(win) else {
+            return false;
+        };
+        let name = NSString::from_str(MATERIAL);
+        match (ours, tint) {
+            (Some(_), Some(_)) => return true,
+            (None, None) => return false,
+            (Some(v), None) => {
+                paper::take_off();
+                let _: () = msg_send![v, removeFromSuperview];
+                return false;
+            }
+            (None, Some(_)) => {}
+        }
+        let bounds: NSRect = msg_send![under, bounds];
+        let view: *mut AnyObject = msg_send![effect, alloc];
+        let view: *mut AnyObject = msg_send![view, initWithFrame: bounds];
+        let coat: *mut AnyObject = msg_send![boxes, alloc];
+        let coat: *mut AnyObject = msg_send![coat, initWithFrame: bounds];
+        if view.is_null() || coat.is_null() {
+            return false;
+        }
+        for v in [view, coat] {
+            // As wide and high as the window (NSViewWidthSizable | NSViewHeightSizable).
+            let _: () = msg_send![v, setAutoresizingMask: 18usize];
+        }
+        // NSVisualEffectMaterialSidebar = 7, NSVisualEffectMaterialHUDWindow = 13 (more of what is
+        // behind comes through), NSVisualEffectBlendingModeBehindWindow = 0,
+        // NSVisualEffectStateFollowsWindowActiveState = 0, NSVisualEffectStateActive = 1 (pictures
+        // of a window drawn as the focused one).
+        let dark = crate::theme::dark_surface();
+        let _: () = msg_send![view, setMaterial: if dark { 13isize } else { 7 }];
+        // Over the desktop's picture in the window itself: NSVisualEffectBlendingModeWithinWindow.
+        let on_paper = paper::wanted() && paper::lay(win, under);
+        let _: () = msg_send![view, setBlendingMode: isize::from(on_paper)];
+        let _: () = msg_send![view, setState: isize::from(crate::test_active())];
+        let _: () = msg_send![view, setIdentifier: &*name];
+        // Light or dark as the look is, whatever the system is.
+        if let Some(cls) = AnyClass::get(c"NSAppearance") {
+            let aqua = NSString::from_str(macos_appearance());
+            let look: *mut AnyObject = msg_send![cls, appearanceNamed: &*aqua];
+            let _: () = msg_send![view, setAppearance: look];
+        }
+        // NSBoxCustom = 4: a plain coloured rectangle.
+        let _: () = msg_send![coat, setBoxType: 4usize];
+        let _: () = msg_send![coat, setBorderWidth: 0.0f64];
+        let fill = if dark {
+            // The page's colour, not the lighter one of the dialogs.
+            macos_colour(crate::theme::colors().list, DARK_COAT)
+        } else {
+            macos_colour(tint.unwrap_or(egui::Color32::WHITE), MATERIAL_COAT)
+        };
+        let _: () = msg_send![coat, setFillColor: fill];
+        let _: () = msg_send![view, addSubview: coat];
+        let _: () = msg_send![under, addSubview: view];
+        let _: () = msg_send![coat, release];
+        let _: () = msg_send![view, release];
+        tracing::info!("macOS: the main window lies on the sidebar material");
+        true
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[path = "macpaper.rs"]
+pub mod paper;
+
+/// The name of AppKit's appearance the look goes with.
+#[cfg(target_os = "macos")]
+fn macos_appearance() -> &'static str {
+    if crate::theme::dark_surface() {
+        "NSAppearanceNameDarkAqua"
+    } else {
+        "NSAppearanceNameAqua"
+    }
+}
+
+/// How much of the look's colour covers the material.
+#[cfg(target_os = "macos")]
+const MATERIAL_COAT: f64 = 0.4;
+/// The dark look's: as thin as white words on it can still be read over a white window.
+#[cfg(target_os = "macos")]
+const DARK_COAT: f64 = 0.45;
+
 /// macOS: each visible window's AppKit state, logged when it first shows and again whenever it
 /// changes: whether it has a title bar (titled), is opaque, its background colour's alpha, and
 /// whether its title bar is transparent (a theme's drawn one, [`macos_drawn_chrome`]). A titled
@@ -10637,7 +12352,11 @@ pub fn macos_log_windows() {
                 msg_send![colour, alphaComponent]
             };
             let title: *const NSString = msg_send![w, title];
-            let title = title.as_ref().map(|t| t.to_string()).unwrap_or_default();
+            let title = match title.as_ref() {
+                Some(_) if is_renamed_main(w) => crate::MAIN_TITLE.to_owned(),
+                Some(t) => t.to_string(),
+                None => String::new(),
+            };
             let yes = |b: bool| if b { "yes" } else { "no" };
             seen.push((
                 w as isize,

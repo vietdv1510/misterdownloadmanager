@@ -294,7 +294,9 @@ pub fn line(ui: &Ui, x: f32, baseline: f32, right: f32, seen: Option<&Seen>, id:
             pos2(at, baseline - 11.0),
             vec2(16.0, 16.0),
         ));
-        crate::fileicons::paint_tango(ui, &p, name, rc);
+        if !crate::maclook::icon(ui, &p, name, rc) {
+            crate::fileicons::paint_tango(ui, &p, name, rc);
+        }
         shown = Some(rc);
         at += 21.0;
     }

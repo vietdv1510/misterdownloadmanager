@@ -190,7 +190,11 @@ impl ShareNow {
             }
             ShareNow::On { stops_at: Some(r) } => Some(crate::i18n::fmt(
                 // i18n: a finished torrent's status in the list: it is being shared (uploaded) to other people now, and stops by itself at the share ratio {ratio} (e.g. 1.00: once it has sent as much as it downloaded). Short: the Status column is narrow
-                crate::i18n::t("Sharing · stops at {ratio}"),
+                &if crate::maclook::on() {
+                    crate::i18n::t("Sharing · stops at {ratio}").replace(" · ", ", ")
+                } else {
+                    crate::i18n::t("Sharing · stops at {ratio}").to_owned()
+                },
                 &[("ratio", &crate::i18n::decimal(r, 2))],
             )),
             ShareNow::Metered => Some(

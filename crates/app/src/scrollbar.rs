@@ -17,6 +17,8 @@ enum Part {
 
 /// Bar thickness and arrow-zone length (SM_CXVSCROLL at 96 DPI).
 pub const THICK: f32 = 17.0;
+/// A track with room for the Mac look's thumb alone, which lies against its trailing side.
+pub const NARROW: f32 = 8.0;
 use crate::theme::themed;
 
 // The active theme's colours (crate::palette, #45).
@@ -85,21 +87,27 @@ pub fn bar(
     pos: &mut f32,
 ) -> bool {
     let p = ui.painter().clone();
+    // The Mac look's bars have no arrows: the thumb runs from end to end.
+    let mac = crate::maclook::on();
+    let ends = if mac { 3.0 } else { THICK };
     let len = if vertical {
         track.height()
     } else {
         track.width()
     };
     let max = (total - page).max(0.0);
-    let avail = (len - 2.0 * THICK).max(0.0);
-    let thumb = thumb_len(avail, total, page);
+    let avail = (len - 2.0 * ends).max(0.0);
+    let thumb = if mac {
+        thumb_len(avail, total, page).max(24.0_f32.min(avail))
+    } else {
+        thumb_len(avail, total, page)
+    };
     let start = |pos: f32| {
-        THICK
-            + if max > 0.0 {
-                ((avail - thumb) * pos / max).round()
-            } else {
-                0.0
-            }
+        ends + if max > 0.0 {
+            ((avail - thumb) * pos / max).round()
+        } else {
+            0.0
+        }
     };
 
     let resp = ui.interact(track, id, crate::winui::pointer_drag());
@@ -133,7 +141,7 @@ pub fn bar(
         && let Some(q) = resp.interact_pointer_pos()
         && avail > thumb
     {
-        *pos = (along(q) - grab - THICK) / (avail - thumb) * max;
+        *pos = (along(q) - grab - ends) / (avail - thumb) * max;
     }
     if !resp.is_pointer_button_down_on() {
         ui.ctx().data_mut(|d| d.remove::<f32>(grab_id));
@@ -147,9 +155,9 @@ pub fn bar(
     {
         let u = along(q);
         let s = start(*pos);
-        *pos += if u < THICK {
+        *pos += if u < ends && !mac {
             -line
-        } else if u >= len - THICK {
+        } else if u >= len - ends && !mac {
             line
         } else if u < s {
             -page
@@ -162,6 +170,39 @@ pub fn bar(
     *pos = pos.clamp(0.0, max);
 
     // ---- paint -----------------------------------------------------------------------------
+    if mac {
+        let held = resp.dragged() || resp.is_pointer_button_down_on();
+        if thumb > 0.0 {
+            let narrow = vertical && track.width() <= NARROW + 0.5;
+            let wide = if narrow { NARROW - 1.0 } else { 8.0 };
+            let (s, across) = (start(*pos), if held || resp.hovered() { wide } else { 6.0 });
+            let ink = if held { INK_PRESSED() } else { INK_C() };
+            let mid = match (narrow, crate::winui::rtl()) {
+                (false, _) => THICK / 2.0 + 1.0,
+                (true, false) => track.width() - 1.0 - across / 2.0,
+                (true, true) => 1.0 + across / 2.0,
+            };
+            let (u, v) = ((s, s + thumb), (mid - across / 2.0, mid + across / 2.0));
+            let rc = if vertical {
+                Rect::from_min_max(
+                    pos2(track.left() + v.0, track.top() + u.0),
+                    pos2(track.left() + v.1, track.top() + u.1),
+                )
+            } else if from_right {
+                Rect::from_min_max(
+                    pos2(track.right() - u.1, track.top() + v.0),
+                    pos2(track.right() - u.0, track.top() + v.1),
+                )
+            } else {
+                Rect::from_min_max(
+                    pos2(track.left() + u.0, track.top() + v.0),
+                    pos2(track.left() + u.1, track.top() + v.1),
+                )
+            };
+            p.rect_filled(rc, across / 2.0, ink);
+        }
+        return *pos != before;
+    }
     fill(
         &p,
         track.left(),

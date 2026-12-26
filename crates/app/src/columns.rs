@@ -383,8 +383,18 @@ impl Table<'_> {
         let p = ui
             .painter()
             .with_clip_rect(winui::rect(self.head).intersect(ui.clip_rect()));
-        winui::fill_l(&p, l, t, r, bottom, winui::LIST_HEADER());
-        winui::header_shade(&p, l, r, bottom, false);
+        let mac = crate::maclook::on();
+        if mac {
+            // On the table's own box (maclook::list_box): a hairline under the titles.
+            let line = Rect::from_min_max(
+                pos2(l, bottom + 1.0 - crate::maclook::hairline(&p)),
+                pos2(r + 1.0, bottom + 1.0),
+            );
+            p.rect_filled(winui::rect(line), 0.0, crate::theme::colors().header_line);
+        } else {
+            winui::fill_l(&p, l, t, r, bottom, winui::LIST_HEADER());
+            winui::header_shade(&p, l, r, bottom, false);
+        }
         let sep = crate::theme::colors().header_sep;
         // The title's baseline: the download list's, centred in a taller or shorter header.
         let baseline = t + ((self.head.height() - 24.0) / 2.0).round() + TITLE_BASELINE;
@@ -400,11 +410,15 @@ impl Table<'_> {
                 x0 + 6.0,
                 baseline,
                 title,
-                winui::TEXT(),
+                if mac { winui::MUTED() } else { winui::TEXT() },
                 x1 - 3.0,
                 ("table-title", self.key, c),
             );
-            winui::header_divider(&p, x1, t, bottom, sep);
+            if !mac {
+                winui::header_divider(&p, x1, t, bottom, sep);
+            } else if x1 < r - 2.0 {
+                winui::header_divider(&p, x1, t + 6.0, bottom - 6.0, sep);
+            }
         }
         cols.iter().map(|&(_, x0, x1)| (x0, x1)).collect()
     }

@@ -10,7 +10,8 @@
 //! frame for both: [`crate::chrome::floating_frame`]). It takes the focus and closes once it loses
 //! it (a click elsewhere), on Escape, on its × or on another click on the icon. The × is the way
 //! that never needs the focus: a Wayland compositor may refuse a new window the focus (its
-//! focus-stealing prevention), and a window that never had it can't lose it.
+//! focus-stealing prevention), and a window that never had it can't lose it. On macOS a click elsewhere
+//! is watched for itself ([`crate::unix::ClickAway`]).
 
 use std::time::Duration;
 
@@ -28,7 +29,7 @@ pub const ROW: f32 = 60.0;
 pub const NOTE: f32 = 30.0;
 pub const FOOT: f32 = 44.0;
 /// The most downloads listed; the others are counted under them.
-const MOST: usize = 5;
+pub const MOST: usize = 5;
 /// Between the icon and the panel, and between the panel and the screen's edge.
 const GAP: f32 = 8.0;
 /// Where no work area is known (native Wayland) and the tray gave no place for the click: the
@@ -73,6 +74,10 @@ pub struct Panel {
     paused: Vec<u64>,
     /// Its window had the focus: losing it from then on closes the panel.
     focused: bool,
+    /// macOS: a click elsewhere closes it, which it never has the focus to lose when another
+    /// program was in front as it opened.
+    #[cfg(target_os = "macos")]
+    away: Option<crate::unix::ClickAway>,
 }
 
 /// One download as the panel lists it.
@@ -100,6 +105,8 @@ impl Panel {
             at,
             paused: Vec::new(),
             focused: false,
+            #[cfg(target_os = "macos")]
+            away: None,
         }
     }
 
@@ -141,14 +148,21 @@ impl Panel {
     /// Show the panel; what was asked in it this frame.
     pub fn show(&mut self, ctx: &egui::Context, items: &[Item]) -> Vec<Event> {
         let rows = self.rows(items);
-        let size = vec2(W, height(rows.len()));
+        let mac = crate::maclook::on();
+        let size = if mac {
+            crate::mactray::size(rows.len())
+        } else {
+            vec2(W, height(rows.len()))
+        };
         // The screen the click was on; with no click's place, the main window's.
         let near = self.at.unwrap_or_else(|| {
             ctx.input(|i| i.viewport().outer_rect)
                 .map_or(Pos2::ZERO, |r| r.center())
         });
         let screen = ctx.input(|i| i.viewport().monitor_size);
-        let at = place(self.at, size, crate::scale::work_area(ctx, near), screen);
+        let area = crate::scale::work_area(ctx, near)
+            .map(|a| if mac { crate::mactray::inside(a) } else { a });
+        let at = place(self.at, size, area, screen);
         let name = title();
         let builder = crate::chrome::popup_viewport(name)
             .with_position(at)
@@ -160,10 +174,14 @@ impl Panel {
             styled = crate::chrome::style_popup(name, crate::chrome::PopupLook::Floating);
             crate::dialogs::keyboard_to_click(ui.ctx());
             let o = ui.max_rect().min;
-            let _surface = winui::Surface::enter(o.x, o.x + W);
+            let _surface = winui::Surface::enter(o.x, o.x + size.x);
             let p = ui.painter().clone();
-            crate::chrome::floating_frame(&p, Rect::from_min_size(o, size), false);
-            draw(ui, &p, o, &rows, &mut events);
+            if mac {
+                crate::mactray::draw(ui, &p, o, items, &rows, &mut events);
+            } else {
+                crate::chrome::floating_frame(&p, Rect::from_min_size(o, size), false);
+                draw(ui, &p, o, &rows, &mut events);
+            }
             // Escape, macOS Cmd+W, or the system asked it to close (Alt+F4, a test closing its windows).
             if winui::escape_pressed(ui) || crate::dialogs::close_requested(ui) {
                 events.push(Event::Close);
@@ -182,6 +200,15 @@ impl Panel {
             Some(true) => self.focused = true,
             Some(false) if self.focused => events.push(Event::Close),
             _ => {}
+        }
+        #[cfg(target_os = "macos")]
+        if !crate::offscreen() || crate::macmenu::on() {
+            if self.away.is_none() {
+                self.away = crate::unix::ClickAway::watch(name, ctx, vid);
+            }
+            if self.away.as_ref().is_some_and(|a| a.pressed()) {
+                events.push(Event::Close);
+            }
         }
         // Its figures move: drawn again on its beat while it shows.
         ctx.request_repaint_after(BEAT);
@@ -293,7 +320,7 @@ fn row(item: &Item) -> Row {
         id: item.id,
         name: item.file_name.clone(),
         fraction: item.fraction(),
-        line: parts.join(" · "),
+        line: parts.join(crate::maclook::between()),
         status: item.status,
         live,
         live_stream: live.is_some()
@@ -303,7 +330,7 @@ fn row(item: &Item) -> Row {
 }
 
 /// "And 3 more": the downloads running past the five listed.
-fn more(n: usize) -> String {
+pub fn more(n: usize) -> String {
     // i18n: the notification-area icon's panel (#1365), under the downloads it lists: how many others are running; {n} a number
     crate::i18n::tn(n as u64, "And {n} more", "And {n} more")
 }

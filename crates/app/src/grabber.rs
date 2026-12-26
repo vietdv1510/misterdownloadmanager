@@ -1263,9 +1263,11 @@ impl Grabber {
     /// name, size and what looking it up found.
     fn list(&mut self, ui: &mut Ui, list: Rect) {
         let p = ui.painter().clone();
-        winui::solid(&p, winui::rect(list), winui::FIELD_EDGE());
         let inner = list.shrink(1.0);
-        p.rect_filled(winui::rect(inner), 0.0, winui::FIELD());
+        if !crate::maclook::list_box(&p, winui::rect(list), winui::FIELD()) {
+            winui::solid(&p, winui::rect(list), winui::FIELD_EDGE());
+            p.rect_filled(winui::rect(inner), 0.0, winui::FIELD());
+        }
         let head = Rect::from_min_size(inner.min, vec2(inner.width(), 20.0));
         // The Status column is as wide as the longest remedy it can show; a failure's whole
         // sentence is the cell's hover tip, so it needn't fit. Never past the room the Name
